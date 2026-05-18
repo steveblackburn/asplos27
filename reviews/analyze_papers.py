@@ -3,10 +3,12 @@ from collections import defaultdict
 import os
 import datetime
 import argparse
+import glob
 
 def main():
     parser = argparse.ArgumentParser(description='Analyze papers and compute percentiles.')
     parser.add_argument('--base-percentiles', type=str, help='Path to base percentiles CSV file.')
+    parser.add_argument('--normalize-pctl', action='store_true', help='Normalize percentiles to remove drift.')
     args = parser.parse_args()
 
     combined_file = "../assignments/data/paper-reviewer-combined-scores.csv"
@@ -40,6 +42,18 @@ def main():
     else:
         print(f"Warning: PC info file not found at {pcinfo_file}")
 
+    # Load R1 assigned papers to preserve sc_advance tag
+    papers_with_r1_assignments = set()
+    r1_files_pattern = "../assignments/data/to-hotcrp/asplos27-apr-rr-to-r1-*.csv"
+    for r1_file in glob.glob(r1_files_pattern):
+        print(f"Loading R1 assignments from {r1_file}")
+        with open(r1_file, 'r', encoding='utf-8') as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                papers_with_r1_assignments.add(row['paper'])
+
+
+
     # Accumulate stats by paper
     paper_stats = defaultdict(lambda: {
         'reviews_count': 0,
@@ -59,6 +73,8 @@ def main():
         reader = csv.DictReader(f)
         for row in reader:
             paper = row['paper']
+            if paper in papers_with_r1_assignments:
+                continue
             email = row['email']
             
             stats = paper_stats[paper]
@@ -466,6 +482,7 @@ def main():
     bucket_counts = defaultdict(int)
     rank_distribution = defaultdict(int)
     total_papers = 0
+    papers_tagged = set()
     
     with open(ranks_output_file, 'w', newline='', encoding='utf-8') as f:
         writer = csv.writer(f)
@@ -475,6 +492,8 @@ def main():
         writer.writerow(['all', 'cleartag', 'sc_adjudicate', ''])
         writer.writerow(['all', 'cleartag', ':thinking:', ''])
         
+        # Phase 1: Calculate or load percentiles
+        paper_to_pctl = {}
         for paper in sorted(computed_stats.keys(), key=int):
             stats = computed_stats[paper]
             pct = stats['pct']
@@ -491,38 +510,73 @@ def main():
                 else:
                     final_rank = rank_by_pct.get(pct)
             if final_rank is not None:
-                total_papers += 1
-                rank_distribution[final_rank] += 1
-                
-                # Write pctl tag
+                paper_to_pctl[paper] = final_rank
+
+        # Also include R1 papers from base_percentiles if not already present
+        if args.base_percentiles:
+            for paper in papers_with_r1_assignments:
+                if paper not in paper_to_pctl:
+                    pctl = base_percentiles.get(paper)
+                    if pctl is not None:
+                        paper_to_pctl[paper] = pctl
+
+        # Phase 2: Normalize if requested
+        if args.normalize_pctl:
+            # Sort papers by current pctl, breaking ties by paper ID
+            sorted_papers = sorted(paper_to_pctl.keys(), key=lambda p: (paper_to_pctl[p], int(p)))
+            N = len(sorted_papers)
+            print(f"Normalizing percentiles for {N} papers")
+            for i, paper in enumerate(sorted_papers):
+                # Calculate new percentile: span 1 to 100
+                new_pctl = int((i + 1) / N * 100)
+                paper_to_pctl[paper] = new_pctl
+
+        # Phase 3: Write tags
+        for paper in sorted(paper_to_pctl.keys(), key=int):
+            final_rank = paper_to_pctl[paper]
+            total_papers += 1
+            rank_distribution[final_rank] += 1
+            papers_tagged.add(paper)
+            
+            # Write pctl tag unless it's an R1 paper and we are not normalizing
+            if not args.normalize_pctl and paper in papers_with_r1_assignments:
+                pass
+            else:
                 writer.writerow([paper, 'tag', 'pctl', final_rank])
-                
-                # Determine bucket tag and write if at least 3 non-VC reviews
-                if stats['non_vc_reviews_count'] >= 3:
-                    if final_rank >= 81:
-                        bucket_tag = 'sc_advance'
-                    elif final_rank >= 61:
-                        bucket_tag = 'sc_adjudicate'
-                    else:
-                        bucket_tag = 'sc_reject'
+            
+            # Determine bucket tag
+            bucket_tag = None
+            if paper in papers_with_r1_assignments:
+                bucket_tag = 'sc_advance'
+            elif computed_stats.get(paper, {}).get('non_vc_reviews_count', 0) >= 3:
+                if final_rank >= 81:
+                    bucket_tag = 'sc_advance'
+                elif final_rank >= 61:
+                    bucket_tag = 'sc_adjudicate'
+                else:
+                    bucket_tag = 'sc_reject'
+            
+            if bucket_tag:
+                bucket_counts[bucket_tag] += 1
+                writer.writerow([paper, 'tag', bucket_tag, ''])
+            
+            # Check for large score difference
+            overall_scores = [s for s, w in paper_stats[paper]['overall_data']]
+            if overall_scores:
+                max_score = max(overall_scores)
+                min_score = min(overall_scores)
+                if max_score - min_score >= 3:
+                    writer.writerow([paper, 'tag', ':thinking:', ''])
                     
-
-                    bucket_counts[bucket_tag] += 1
-                    writer.writerow([paper, 'tag', bucket_tag, ''])
+            # Tag unfrozen papers
+            if paper in unfrozen_papers:
+                writer.writerow([paper, 'tag', '~~sc_moved', ''])
                 
-
-                
-                # Check for large score difference
-                overall_scores = [s for s, w in paper_stats[paper]['overall_data']]
-                if overall_scores:
-                    max_score = max(overall_scores)
-                    min_score = min(overall_scores)
-                    if max_score - min_score >= 3:
-                        writer.writerow([paper, 'tag', ':thinking:', ''])
-                        
-                # Tag unfrozen papers
-                if paper in unfrozen_papers:
-                    writer.writerow([paper, 'tag', '~~sc_moved', ''])
+        # Ensure papers in papers_with_r1_assignments get sc_advance tag even if not in paper_to_pctl
+        for paper in sorted(papers_with_r1_assignments, key=int):
+            if paper not in paper_to_pctl:
+                writer.writerow([paper, 'tag', 'sc_advance', ''])
+                print(f"Forced sc_advance for paper {paper} (preserved from R1 assignments, no pctl)")
                 
     print(f"Successfully wrote paper ranks tags to {ranks_output_file}")
 
