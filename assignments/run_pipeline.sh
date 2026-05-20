@@ -21,7 +21,7 @@ python3 analyze_scores.py
 
 echo
 echo "Step 5: Running reviewer assignment..."
-python3 assign_reviewers.py --min-relative-score 0.75
+python3 assign_rr_reviewers.py --min-relative-score 0.75
 
 echo
 echo "Step 6: Analyzing assignments..."

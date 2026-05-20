@@ -25,3 +25,8 @@ reviewer_limits:
 
 # Authorship limit declared in CFP
 max_submissions_per_author: 4
+
+max_r1_pc_reviews_per_reviewer: 4
+
+max_r1_erc_reviews_per_reviewer: 2
+  
