@@ -3,7 +3,7 @@ from collections import defaultdict
 import os
 
 def main():
-    tpms_file = "../assignments/data/from-tpms/asplos27_scores.csv"
+    tpms_file = "../assignments/data/from-tpms/asplos27-apr-20260417-scores.csv"
     combined_file = "../assignments/data/paper-reviewer-combined-scores.csv"
     reviews_file = "data/from-hotcrp/asplos27-apr-reviews.csv"
     output_file = "data/analysis/reviewer-stats.csv"

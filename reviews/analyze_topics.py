@@ -6,9 +6,10 @@ import statistics
 def main():
     topics_file = "../assignments/data/from-hotcrp/asplos27-apr-topics.csv"
     assignments_file = "../assignments/data/to-hotcrp/asplos27-apr-pc-assignments.csv"
-    tpms_file = "../assignments/data/from-tpms/asplos27_scores.csv"
+    tpms_file = "../assignments/data/from-tpms/asplos27-apr-20260417-scores.csv"
     reviews_file = "data/from-hotcrp/asplos27-apr-reviews.csv"
-    paper_stats_file = "data/analysis/paper-stats.csv"
+    ranks_file = "data/to-hotcrp/asplos27-apr-paperranks-20260518-15.csv"
+    r1_advance_file = "../assignments/data/from-hotcrp/asplos27-apr-r1-advance.csv"
     output_file = "data/analysis/topic-review-stats.csv"
 
     # 1. Load Topics: paper -> list of topics
@@ -82,18 +83,32 @@ def main():
         print(f"Error: Reviews file not found at {reviews_file}")
         return
 
-    # 5. Load Paper Ranks: paper -> percentile_rank
-    paper_ranks = {}
-    if os.path.exists(paper_stats_file):
-        with open(paper_stats_file, 'r', encoding='utf-8') as f:
+    # 5. Load R1 Advanced Papers
+    r1_papers = set()
+    if os.path.exists(r1_advance_file):
+        print(f"Reading R1 advanced papers from {r1_advance_file}")
+        with open(r1_advance_file, 'r', encoding='utf-8') as f:
             reader = csv.DictReader(f)
             for row in reader:
-                paper = row['paper']
-                rank = row.get('rank')
-                if rank:
-                    paper_ranks[paper] = int(rank)
+                r1_papers.add(row['ID'])
     else:
-        print(f"Error: Paper stats file not found at {paper_stats_file}")
+        print(f"Error: R1 advance papers file not found at {r1_advance_file}")
+        return
+
+    # 5.5 Load Paper Ranks: paper -> percentile_rank
+    paper_ranks = {}
+    if os.path.exists(ranks_file):
+        print(f"Reading paper percentiles from {ranks_file}")
+        with open(ranks_file, 'r', encoding='utf-8') as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                if row.get('tag') == 'pctl':
+                    paper = row['paper']
+                    val = row.get('tag_value')
+                    if paper and val:
+                        paper_ranks[paper] = int(val)
+    else:
+        print(f"Error: Paper ranks file not found at {ranks_file}")
         return
 
     # 6. Compute Topic Stats
@@ -149,15 +164,30 @@ def main():
         
         # Percentile scores
         pcls = []
+        pcls_advance = []
+        pcls_reject = []
         for paper in papers_in_topic:
             pcl = paper_ranks.get(paper)
             if pcl is not None:
                 pcls.append(pcl)
+                if paper in r1_papers:
+                    pcls_advance.append(pcl)
+                else:
+                    pcls_reject.append(pcl)
         
         mean_pcl = mean(pcls)
+        mean_pcl_advance = mean(pcls_advance)
+        mean_pcl_reject = mean(pcls_reject)
+        
+        # R1 advancement rate
+        num_advanced = sum(1 for p in papers_in_topic if p in r1_papers)
+        r1_adv_rate = num_advanced / num_papers if num_papers > 0 else 0.0
         
         topic_stats[topic] = {
             'num_papers': num_papers,
+            'r1_advancement_rate': r1_adv_rate,
+            'mean_percentile_advance': mean_pcl_advance,
+            'mean_percentile_reject': mean_pcl_reject,
             'median_tpms': median_tpms,
             'mean_confidence': mean_confidence,
             'mean_expertise': mean_expertise,
@@ -175,7 +205,8 @@ def main():
     with open(output_file, 'w', newline='', encoding='utf-8') as f:
         writer = csv.writer(f)
         writer.writerow([
-            'topic', 'num_submitted_papers', 'median_tpms', 
+            'topic', 'num_submitted_papers', 'r1_advancement_rate', 
+            'mean_percentile_advance', 'mean_percentile_reject', 'median_tpms', 
             'mean_confidence', 'mean_expertise', 
             'mean_arch', 'mean_pl', 'mean_os', 'mean_new_area', 
             'mean_overall', 'mean_ranking', 'mean_percentile'
@@ -190,6 +221,9 @@ def main():
             writer.writerow([
                 topic,
                 stats['num_papers'],
+                f"{stats['r1_advancement_rate']:.4f}",
+                fmt(stats['mean_percentile_advance']),
+                fmt(stats['mean_percentile_reject']),
                 fmt(stats['median_tpms']),
                 fmt(stats['mean_confidence']),
                 fmt(stats['mean_expertise']),

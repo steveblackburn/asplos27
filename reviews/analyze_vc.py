@@ -8,7 +8,7 @@ def main():
     vc_assignments_file = "../assignments/data/to-hotcrp/asplos27-apr-vc-assignments.csv"
     paper_stats_file = "data/analysis/paper-stats.csv"
     pc_assignments_file = "../assignments/data/to-hotcrp/asplos27-apr-pc-assignments.csv"
-    tpms_file = "../assignments/data/from-tpms/asplos27_scores.csv"
+    tpms_file = "../assignments/data/from-tpms/asplos27-apr-20260417-scores.csv"
     reviews_file = "data/from-hotcrp/asplos27-apr-reviews.csv"
     output_file = "data/analysis/vc-stats.csv"
     

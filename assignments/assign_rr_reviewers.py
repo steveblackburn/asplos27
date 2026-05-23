@@ -20,7 +20,7 @@ def main():
     parser.add_argument("--objective", default="max_relative", choices=["max_total", "max_relative"], help="Objective function: max_total (maximize total score), max_relative (maximize fraction of optimal unconstrained score)")
     parser.add_argument("--hotcrp-output", default="data/to-hotcrp/asplos27-apr-pc-assignments.csv", help="HotCRP assignments CSV output file")
     parser.add_argument("--hotcrp-vc-output", default="data/to-hotcrp/asplos27-apr-vc-assignments.csv", help="HotCRP VC assignments CSV output file")
-    parser.add_argument("--hotcrp-pref-output", default="data/to-hotcrp/asplos27-apr-preferences.csv", help="HotCRP preferences CSV output file")
+    parser.add_argument("--hotcrp-pref-output", default="data/to-hotcrp/asplos27-apr-r1-preferences.csv", help="HotCRP preferences CSV output file")
     parser.add_argument("--hotcrp-tags-output", default="data/to-hotcrp/asplos27-apr-papertags.csv", help="HotCRP paper tags CSV output file")
     parser.add_argument("--min-relative-score", type=float, default=0.0, help="Minimum relative score fraction for each paper (e.g., 0.5)")
     args = parser.parse_args()

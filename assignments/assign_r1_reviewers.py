@@ -104,6 +104,7 @@ def main():
     parser.add_argument("--demographics", default="data/from-sheets/pc-demographics.csv", help="PC demographics CSV")
     parser.add_argument("--pcinfo", default="data/from-hotcrp/asplos27-apr-pcinfo.csv", help="PC info CSV")
     parser.add_argument("--output", default="data/to-hotcrp/asplos27-apr-r1-pc-assignments.csv", help="Output HotCRP assignments CSV")
+    parser.add_argument("--unsubmit-output", default="data/to-hotcrp/asplos27-apr-r1-unsubmit.csv", help="Output HotCRP unsubmit reviews CSV")
     parser.add_argument("--min-relative-score", type=float, default=0.81, help="Minimum relative score fraction for each paper")
     parser.add_argument("--tpms-scores", default="data/paper-reviewer-scaled-tpms.csv", help="TPMS scores CSV file")
     parser.add_argument("--topic-scores", default="data/paper-reviewer-scaled-topic.csv", help="Topic scores CSV file")
@@ -559,6 +560,7 @@ def main():
         if hotcrp_output_dir and not os.path.exists(hotcrp_output_dir):
             os.makedirs(hotcrp_output_dir, exist_ok=True)
 
+        # Write final assignments
         print(f"Writing final assignments to {hotcrp_output_file}")
         with open(hotcrp_output_file, 'w', newline='', encoding='utf-8') as f:
             writer = csv.writer(f)
@@ -569,10 +571,21 @@ def main():
             for paper in sorted_papers:
                 for reviewer in sorted(list(reviewers_in_scores)):
                     if (paper, reviewer) in x and x[(paper, reviewer)].solution_value() > 0.5:
-                        if (paper, reviewer) in self_scored_expertise:
-                            writer.writerow([paper, 'unsubmitreview', reviewer, ''])
                         writer.writerow([paper, 'primary', reviewer, 'R1'])
-        print("Done writing assignments.")
+                        
+        # Write unsubmit commands to a separate file
+        unsubmit_file = args.unsubmit_output
+        print(f"Writing unsubmit commands to {unsubmit_file}")
+        with open(unsubmit_file, 'w', newline='', encoding='utf-8') as f:
+            writer = csv.writer(f)
+            writer.writerow(['paper', 'action', 'email'])
+            
+            for paper in sorted_papers:
+                for reviewer in sorted(list(reviewers_in_scores)):
+                    if (paper, reviewer) in x and x[(paper, reviewer)].solution_value() > 0.5:
+                        if (paper, reviewer) in self_scored_expertise:
+                            writer.writerow([paper, 'unsubmitreview', reviewer])
+        print("Done writing assignments and unsubmit commands.")
 
         # 15. Generate Quality Analyses and stats
         print("\n--- Generating R1 Quality Analyses ---")

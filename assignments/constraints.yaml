@@ -29,4 +29,8 @@ max_submissions_per_author: 4
 max_r1_pc_reviews_per_reviewer: 4
 
 max_r1_erc_reviews_per_reviewer: 2
-  
+
+# ad hoc exceptions (eg a poor assignment in RR should not be repeated in subsequent rounds)
+blocked_assignments:
+  - paper: 300
+    email: moss@cs.umass.edu
