@@ -65,7 +65,7 @@ def rescale_file(input_file, output_file, has_header):
 
 def main():
     # TPMS
-    rescale_file('data/from-tpms/asplos27-apr-20260417-scores.csv', 'data/paper-reviewer-scaled-tpms.csv', has_header=False)
+    rescale_file('data/from-tpms/asplos27-apr-20260522-scores.csv', 'data/paper-reviewer-scaled-tpms.csv', has_header=False)
     # Topic
     rescale_file('data/paper-reviewer-topic-scores.csv', 'data/paper-reviewer-scaled-topic.csv', has_header=True)
     print("All done.")
