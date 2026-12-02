@@ -1,14 +1,24 @@
+import argparse
 import csv
 import statistics
 from collections import defaultdict
 import os
 
 def main():
-    topics_file = "data/from-hotcrp/asplos27-apr-topics.csv"
-    tpms_file = "data/paper-reviewer-scaled-tpms.csv"
-    topic_scores_file = "data/paper-reviewer-scaled-topic.csv"
-    assignments_file = "data/pc-assignments.csv"
-    output_file = "data/analysis/topic-analysis.csv"
+    parser = argparse.ArgumentParser(description="Analyze topic coverage and scores in assignments.")
+    parser.add_argument("--prefix", default="asplos27-sep", help="Conference prefix (default: asplos27-sep)")
+    parser.add_argument("--topics", default=None, help="Topics CSV path")
+    parser.add_argument("--tpms", default="data/paper-reviewer-scaled-tpms.csv", help="Scaled TPMS scores CSV")
+    parser.add_argument("--topic-scores", default="data/paper-reviewer-scaled-topic.csv", help="Scaled topic scores CSV")
+    parser.add_argument("--assignments", default="data/pc-assignments.csv", help="Assignments CSV")
+    parser.add_argument("--output", default="data/analysis/topic-analysis.csv", help="Output CSV")
+    args = parser.parse_args()
+
+    topics_file = args.topics or f"data/from-hotcrp/{args.prefix}-topics.csv"
+    tpms_file = args.tpms
+    topic_scores_file = args.topic_scores
+    assignments_file = args.assignments
+    output_file = args.output
 
     # Read assignments
     paper_to_assigned = defaultdict(list)

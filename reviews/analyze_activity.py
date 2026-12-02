@@ -14,10 +14,10 @@ def parse_datetime(dt_str):
 
 def main():
     parser = argparse.ArgumentParser(description="Analyze reviewer activity from HotCRP log.")
-    parser.add_argument("--pcinfo", default="assignments/data/from-hotcrp/asplos27-apr-pcinfo.csv", help="Path to pcinfo CSV")
-    parser.add_argument("--log", default="reviews/data/from-hotcrp/asplos27-apr-log.csv", help="Path to log CSV")
-    parser.add_argument("--reviews", default="reviews/data/from-hotcrp/asplos27-apr-reviews.csv", help="Path to reviews CSV")
-    parser.add_argument("--assignments", default="reviews/data/from-hotcrp/asplos27-apr-pcassignments.csv", help="Path to assignments CSV")
+    parser.add_argument("--pcinfo", default="assignments/data/from-hotcrp/asplos27-sep-pcinfo.csv", help="Path to pcinfo CSV")
+    parser.add_argument("--log", default="reviews/data/from-hotcrp/asplos27-sep-log.csv", help="Path to log CSV")
+    parser.add_argument("--reviews", default="reviews/data/from-hotcrp/asplos27-sep-reviews.csv", help="Path to reviews CSV")
+    parser.add_argument("--assignments", default="reviews/data/from-hotcrp/asplos27-sep-pcassignments.csv", help="Path to assignments CSV")
     parser.add_argument("--current-time", default="2026-07-15T12:39:33+10:00", help="Reference current time (ISO format)")
     parser.add_argument("--author-response-end", default="2026-07-09 23:59:59 -1200", help="End of author response period")
     parser.add_argument("--output", default="reviews/data/analysis/reviewer_activity.csv", help="Path to save output CSV")
@@ -317,7 +317,7 @@ def main():
                         papers_data[pid]['reviewer_emails'].add(email)
 
     # Fallback VC assignments
-    vc_assignments_file = "assignments/data/to-hotcrp/asplos27-apr-vc-assignments.csv"
+    vc_assignments_file = "assignments/data/to-hotcrp/asplos27-sep-vc-assignments.csv"
     if os.path.exists(vc_assignments_file):
         with open(vc_assignments_file, 'r', encoding='utf-8') as f:
             reader = csv.DictReader(f)

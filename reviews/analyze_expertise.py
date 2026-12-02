@@ -107,10 +107,10 @@ def load_all_completed_reviews(reviews_path, r1_assignments, r2_assignments):
             paper = row.get("paper", "").strip()
             email = row.get("email", "").strip().lower()
             
-            # Check overall score (merit or strong)
-            overall_merit = row.get("Overall Merit", "").strip() or row.get("Overall Strong ASPLOS paper", "").strip()
+            # Check overall merit (full reviews only; exclude RR reviews)
+            overall_merit = row.get("Overall Merit", "").strip()
             expertise_str = row.get("Reviewer expertise", "").strip()
-            confidence_str = row.get("Reviewer confidence", "").strip() or row.get("Confidence", "").strip()
+            confidence_str = row.get("Confidence (Full review)", "").strip() or row.get("Reviewer confidence", "").strip() or row.get("Confidence", "").strip()
             
             if not paper or not email or paper == 'all' or email == 'all':
                 continue
@@ -179,26 +179,27 @@ def analyze_subset(papers, completed_expertise, completed_confidence, label):
         hist_exp_4[count_4].append(paper)
         hist_exp_3_4[count_3_4].append(paper)
 
-    # Confidence histograms
-    hist_conf_4 = defaultdict(list)
-    hist_conf_3_4 = defaultdict(list)
+    # Confidence histograms (3-point scale: 1=Low, 2=Neutral, 3=High)
+    hist_conf_3 = defaultdict(list)
+    hist_conf_2_3 = defaultdict(list)
     for paper in papers:
         reviews = completed_confidence.get(paper, [])
-        count_4 = sum(1 for _, conf in reviews if conf == 4)
-        count_3_4 = sum(1 for _, conf in reviews if conf >= 3)
-        hist_conf_4[count_4].append(paper)
-        hist_conf_3_4[count_3_4].append(paper)
+        count_3 = sum(1 for _, conf in reviews if conf >= 3)
+        count_2_3 = sum(1 for _, conf in reviews if conf >= 2)
+        hist_conf_3[count_3].append(paper)
+        hist_conf_2_3[count_2_3].append(paper)
 
     print_histogram(hist_exp_4, total, f"Histogram of reviews with 4/4 expertise - {label}")
     print_histogram(hist_exp_3_4, total, f"Histogram of reviews with 3/4 or 4/4 expertise - {label}")
-    print_histogram(hist_conf_4, total, f"Histogram of reviews with 4/4 confidence - {label}")
-    print_histogram(hist_conf_3_4, total, f"Histogram of reviews with 3/4 or 4/4 confidence - {label}")
+    print_histogram(hist_conf_3, total, f"Histogram of reviews with 3/3 (High) confidence - {label}")
+    print_histogram(hist_conf_2_3, total, f"Histogram of reviews with 2/3 or 3/3 (Neutral/High) confidence - {label}")
 
-def save_hotcrp_tags(output_path, completed_papers, completed_r1_expertise, completed_r1_confidence, completed_r1_emails,
-                     completed_r2_expertise, completed_r2_confidence, completed_r2_emails,
-                     r1_assignments, r2_assignments, zip_reviews, meta_assignments, chairs_checked_ok, flagged_papers_set):
+def save_hotcrp_tags(output_path, all_papers, completed_r1_expertise, completed_r1_confidence,
+                     completed_r2_expertise, completed_r2_confidence,
+                     r2_insufficient_set, reviews_sufficient_set, needs_additional_reviews_set):
     """
-    Saves the average expertise and confidence tags for completed papers to a HotCRP-compatible CSV file.
+    Saves the average expertise and confidence tags and status tags (r2-insufficient,
+    reviews-sufficient, needs-additional-reviews) for all papers to a HotCRP-compatible CSV file.
     """
     # Ensure directory exists
     dir_name = os.path.dirname(output_path)
@@ -212,62 +213,33 @@ def save_hotcrp_tags(output_path, completed_papers, completed_r1_expertise, comp
             writer.writerow(['all', 'cleartag', '~~rev_exp', ''])
             writer.writerow(['all', 'cleartag', '~~rev_conf', ''])
             writer.writerow(['all', 'cleartag', 'reviews-complete', ''])
+            writer.writerow(['all', 'cleartag', 'reviews-sufficient', ''])
             writer.writerow(['all', 'cleartag', 'needs-r2', ''])
             writer.writerow(['all', 'cleartag', 'needs-additional-reviews', ''])
+            writer.writerow(['all', 'cleartag', 'r2-insufficient', ''])
             
             # Sort papers numerically
-            sorted_papers = sorted(completed_papers, key=lambda p: int(p) if p.isdigit() else p)
+            sorted_papers = sorted(all_papers, key=lambda p: int(p) if p.isdigit() else p)
             
             for paper in sorted_papers:
-                r1_exp_list = completed_r1_expertise.get(paper, [])
-                r1_conf_list = completed_r1_confidence.get(paper, [])
+                exp_list = completed_r1_expertise.get(paper, []) + completed_r2_expertise.get(paper, [])
+                conf_list = completed_r1_confidence.get(paper, []) + completed_r2_confidence.get(paper, [])
                 
-                if not r1_exp_list or not r1_conf_list:
-                    continue
+                if exp_list:
+                    avg_exp = sum(exp for _, exp in exp_list) / len(exp_list)
+                    val_exp = int(avg_exp * 10)
+                    writer.writerow([paper, 'tag', '~~rev_exp', str(val_exp)])
+                if conf_list:
+                    avg_conf = sum(conf for _, conf in conf_list) / len(conf_list)
+                    val_conf = int(avg_conf * 10)
+                    writer.writerow([paper, 'tag', '~~rev_conf', str(val_conf)])
                 
-                avg_exp = sum(exp for _, exp in r1_exp_list) / len(r1_exp_list)
-                avg_conf = sum(conf for _, conf in r1_conf_list) / len(r1_conf_list)
-                
-                val_exp = int(avg_exp * 10)
-                val_conf = int(avg_conf * 10)
-                
-                writer.writerow([paper, 'tag', '~~rev_exp', str(val_exp)])
-                writer.writerow([paper, 'tag', '~~rev_conf', str(val_conf)])
-                
-                # Tag reviews-complete or needs-r2 based on expertise scores across R1 and R2
-                r2_exp_list = completed_r2_expertise.get(paper, [])
-                num_high_exp_r1 = sum(1 for _, exp in r1_exp_list if exp is not None and exp >= 3)
-                num_high_exp_r2 = sum(1 for _, exp in r2_exp_list if exp is not None and exp >= 3)
-                total_high_exp = num_high_exp_r1 + num_high_exp_r2
-                
-                r1_assigned = r1_assignments.get(paper, set())
-                r2_assigned = r2_assignments.get(paper, set())
-                pc_assigned = r1_assigned | r2_assigned
-                
-                done_r1 = completed_r1_emails.get(paper, set())
-                done_r2 = completed_r2_emails.get(paper, set())
-                done_all = (done_r1 | done_r2) - meta_assignments.get(paper, set())
-                
-                zip_emails = zip_reviews.get(paper, set()) - meta_assignments.get(paper, set())
-                pending_ext_emails = zip_emails - pc_assigned - done_all
-                
-                outstanding_r1 = len(r1_assigned - done_r1)
-                outstanding_r2 = len(r2_assigned - done_r2)
-                outstanding_ext = len(pending_ext_emails)
-                
-                all_pending_completed = (outstanding_r1 == 0 and outstanding_r2 == 0 and outstanding_ext == 0)
-                is_flagged = (paper in flagged_papers_set)
-                is_chairs_checked = (paper in chairs_checked_ok)
-                
-                if (total_high_exp >= 2 and all_pending_completed) or is_chairs_checked:
-                    writer.writerow([paper, 'tag', 'reviews-complete', ''])
-                elif total_high_exp < 2 and not all_pending_completed and not is_flagged and not is_chairs_checked:
-                    writer.writerow([paper, 'tag', 'needs-r2', ''])
-            
-            # Write needs-additional-reviews tag for all flagged papers
-            sorted_flagged = sorted(list(flagged_papers_set), key=lambda p: int(p) if p.isdigit() else p)
-            for paper in sorted_flagged:
-                writer.writerow([paper, 'tag', 'needs-additional-reviews', ''])
+                if paper in r2_insufficient_set:
+                    writer.writerow([paper, 'tag', 'r2-insufficient', ''])
+                elif paper in reviews_sufficient_set:
+                    writer.writerow([paper, 'tag', 'reviews-sufficient', ''])
+                elif paper in needs_additional_reviews_set:
+                    writer.writerow([paper, 'tag', 'needs-additional-reviews', ''])
                 
         print(f"\nSuccessfully wrote HotCRP tags to {output_path}")
     except Exception as e:
@@ -298,16 +270,32 @@ def load_zip_reviews(zip_path):
                 print(f"Error reading file {name} from zip: {e}")
                 continue
             
-            # Find each block starting with Begin Review and followed by Reviewer
-            blocks = re.finditer(
+            # Find each block starting with Begin Review and followed by Reviewer (review forms zip format)
+            blocks = list(re.finditer(
                 r"==\+== Begin Review #([^\n]+)\n(?:==\+== Version \d+\n)?==\+== Reviewer: [^<]*<([^>]+)>",
                 content
-            )
-            for match in blocks:
-                review_id = match.group(1).strip()
-                email = match.group(2).strip().lower()
-                zip_reviews[paper].add(email)
-                zip_review_details[paper].append((email, review_id))
+            ))
+            if blocks:
+                for match in blocks:
+                    review_id = match.group(1).strip()
+                    email = match.group(2).strip().lower()
+                    zip_reviews[paper].add(email)
+                    zip_review_details[paper].append((email, review_id))
+            else:
+                # Fallback to text reviews zip format: Review #3A [R1]\n====...\n* Reviewer: Name <email>
+                blocks = re.finditer(
+                    r"^Review #(\d+[A-Z]+)(?:\s+\[([^\]]+)\])?\r?\n=+\r?\n\*\s*Reviewer:\s*[^<\r\n]*<([^>\r\n]+)>",
+                    content,
+                    re.MULTILINE
+                )
+                for match in blocks:
+                    review_id = match.group(1).strip()
+                    round_tag = (match.group(2) or "").strip()
+                    email = match.group(3).strip().lower()
+                    if round_tag in ("RR", "M", "MR", "MF"):
+                        continue
+                    zip_reviews[paper].add(email)
+                    zip_review_details[paper].append((email, review_id))
                 
     return zip_reviews, zip_review_details
 
@@ -334,33 +322,52 @@ def main():
     parser = argparse.ArgumentParser(description="Analyze reviewer expertise and confidence for completed R1 reviews.")
     parser.add_argument(
         "--reviews",
-        default="data/from-hotcrp/asplos27-apr-reviews.csv",
-        help="Path to the reviews CSV file (default: data/from-hotcrp/asplos27-apr-reviews.csv)"
+        default="data/from-hotcrp/asplos27-sep-reviews.csv",
+        help="Path to the reviews CSV file (default: data/from-hotcrp/asplos27-sep-reviews.csv)"
     )
     parser.add_argument(
         "--assignments",
-        default="data/from-hotcrp/asplos27-apr-pcassignments.csv",
-        help="Path to the R1 PC assignments CSV file (default: data/from-hotcrp/asplos27-apr-pcassignments.csv)"
+        default="data/from-hotcrp/asplos27-sep-pcassignments.csv",
+        help="Path to the R1 PC assignments CSV file (default: data/from-hotcrp/asplos27-sep-pcassignments.csv)"
     )
     parser.add_argument(
         "--reviews-zip",
-        default="data/from-hotcrp/asplos27-apr-reviews.zip",
-        help="Path to the reviews ZIP file (default: data/from-hotcrp/asplos27-apr-reviews.zip)"
+        default="data/from-hotcrp/asplos27-sep-reviews.zip",
+        help="Path to the reviews ZIP file (default: data/from-hotcrp/asplos27-sep-reviews.zip)"
     )
     parser.add_argument(
         "--data-tags",
-        default="data/from-hotcrp/asplos27-apr-data-tags.csv",
-        help="Path to the papers data tags CSV file (default: data/from-hotcrp/asplos27-apr-data-tags.csv)"
+        default="data/from-hotcrp/asplos27-sep-data-tags.csv",
+        help="Path to the papers data tags CSV file (default: data/from-hotcrp/asplos27-sep-data-tags.csv)"
+    )
+    parser.add_argument(
+        "--new-r2-assignments",
+        default="data/from-hotcrp/asplos27-sep-pcassignments.csv",
+        help="Path to additional R2 assignments CSV file (default: data/from-hotcrp/asplos27-sep-pcassignments.csv)"
     )
     parser.add_argument(
         "--output",
-        default="data/to-hotcrp/asplos27-apr-expertise.csv",
-        help="Path to save HotCRP tags CSV file (default: data/to-hotcrp/asplos27-apr-expertise.csv)"
+        default="data/to-hotcrp/asplos27-sep-expertise.csv",
+        help="Path to save HotCRP tags CSV file (default: data/to-hotcrp/asplos27-sep-expertise.csv)"
     )
     args = parser.parse_args()
 
     # Load R1 and R2 assignments
     r1_assignments, r2_assignments = load_r1_and_r2_assignments(args.assignments)
+    new_r2_assignments = defaultdict(set)
+    if (
+        args.new_r2_assignments
+        and os.path.exists(args.new_r2_assignments)
+        and os.path.abspath(args.new_r2_assignments) != os.path.abspath(args.assignments)
+    ):
+        with open(args.new_r2_assignments, 'r', encoding='utf-8') as f:
+            for row in csv.DictReader(f):
+                if row.get("action", "").strip() == "primaryreview" and row.get("round", "").strip() == "R2":
+                    p = row.get("paper", "").strip()
+                    e = row.get("email", "").strip().lower()
+                    if p and e and p != 'all' and e != 'all':
+                        new_r2_assignments[p].add(e)
+
     meta_assignments = load_meta_assignments(args.assignments)
     chairs_checked_ok = load_chairs_checked_ok(args.data_tags)
     
@@ -422,65 +429,93 @@ def main():
                 completed_papers.append(paper)
     
     # 2. Identify all papers (union of assigned papers, papers with completed reviews, and papers with zip reviews)
-    all_papers = set(r1_assignments.keys()) | set(completed_r1_expertise.keys()) | set(completed_r1_confidence.keys()) | set(zip_reviews.keys())
+    all_papers = (
+        set(r1_assignments.keys())
+        | set(r2_assignments.keys())
+        | set(completed_r1_expertise.keys())
+        | set(completed_r1_confidence.keys())
+        | set(completed_r2_expertise.keys())
+        | set(completed_r2_confidence.keys())
+        | set(zip_reviews.keys())
+    )
     # Filter out empty string/invalid keys
     all_papers = {p for p in all_papers if p}
 
+    combined_expertise = {
+        p: completed_r1_expertise.get(p, []) + completed_r2_expertise.get(p, [])
+        for p in all_papers
+    }
+    combined_confidence = {
+        p: completed_r1_confidence.get(p, []) + completed_r2_confidence.get(p, [])
+        for p in all_papers
+    }
+
     print("\n" + "================================================================================")
-    print(f"Expertise & Confidence Analysis for Completed R1 Reviews")
+    print(f"Expertise & Confidence Analysis for Completed Reviews (R1 + R2)")
     print(f"Assignments File: {args.assignments}")
     print(f"Reviews File:     {args.reviews}")
     print("================================================================================")
     
-    analyze_subset(completed_papers, completed_r1_expertise, completed_r1_confidence, "Papers with ALL reviews completed")
+    analyze_subset(completed_papers, combined_expertise, combined_confidence, "Papers with ALL R1 reviews completed")
     print("\n" + "="*80)
-    analyze_subset(all_papers, completed_r1_expertise, completed_r1_confidence, "All papers")
+    analyze_subset(all_papers, combined_expertise, combined_confidence, "All papers")
     print("================================================================================")
 
-    # Perform Verification: flagged papers check (including pending external reviews)
-    flagged_papers = []
+    # Classify papers into r2-insufficient, reviews-sufficient, and needs-additional-reviews
+    r2_insufficient_set = set()
+    reviews_sufficient_set = set()
+    needs_additional_reviews_set = set()
+    sufficient_with_pending_r2 = []
+    needs_with_pending_r2 = 0
+    needs_without_pending_r2 = 0
+
     sorted_all_papers = sorted(all_papers, key=lambda p: int(p) if p.isdigit() else p)
     for paper in sorted_all_papers:
-        # High expertise completed reviews (R1 or R2)
-        r1_exp_list = completed_r1_expertise.get(paper, [])
-        r2_exp_list = completed_r2_expertise.get(paper, [])
-        num_high_exp_r1 = sum(1 for _, exp in r1_exp_list if exp is not None and exp >= 3)
-        num_high_exp_r2 = sum(1 for _, exp in r2_exp_list if exp is not None and exp >= 3)
-        total_high_exp = num_high_exp_r1 + num_high_exp_r2
+        exp_list = combined_expertise.get(paper, [])
+        total_high_exp = sum(1 for _, exp in exp_list if exp is not None and exp >= 3)
 
-        # Outstanding R2 reviews
-        r2_assigned_emails = r2_assignments.get(paper, set())
-        r2_done_emails = completed_r2_emails.get(paper, set())
-        outstanding_r2_emails = r2_assigned_emails - r2_done_emails
-        num_outstanding_r2 = len(outstanding_r2_emails)
+        conf_list = combined_confidence.get(paper, [])
+        total_ok_conf = sum(1 for _, conf in conf_list if conf is not None and conf >= 2)
 
-        # Pending external reviews
-        pc_emails = r1_assignments.get(paper, set()) | r2_assignments.get(paper, set())
-        zip_emails = zip_reviews.get(paper, set()) - meta_assignments.get(paper, set())
-        completed_all_emails = (completed_r1_emails.get(paper, set()) | completed_r2_emails.get(paper, set())) - meta_assignments.get(paper, set())
-        pending_external_emails = zip_emails - pc_emails - completed_all_emails
-        num_pending_external = len(pending_external_emails)
+        done_r1 = completed_r1_emails.get(paper, set())
+        done_r2 = completed_r2_emails.get(paper, set())
+        num_completed = len(done_r1 | done_r2)
 
-        total_metric = total_high_exp + num_outstanding_r2 + num_pending_external
-        if total_metric < 2 and paper not in chairs_checked_ok:
-            flagged_papers.append((paper, total_high_exp, num_outstanding_r2, num_pending_external, total_metric))
+        r2_assigned_emails = r2_assignments.get(paper, set()) | new_r2_assignments.get(paper, set())
+        pending_r2 = len(r2_assigned_emails - (done_r1 | done_r2))
+        completed_r2 = len(done_r2)
 
+        rem_needed = max(0, 3 - num_completed, 2 - total_high_exp, 2 - total_ok_conf)
+
+        if paper in chairs_checked_ok or rem_needed == 0:
+            # Sufficient regardless of round: >=3 completed reviews, >=2 exp>=3, >=2 conf>=2 (or chair override)
+            reviews_sufficient_set.add(paper)
+            if pending_r2 > 0:
+                sufficient_with_pending_r2.append(paper)
+        elif completed_r2 > 0 and rem_needed > pending_r2:
+            # Completed R2 review(s) that are still insufficient even after pending R2 reviews
+            r2_insufficient_set.add(paper)
+        else:
+            needs_additional_reviews_set.add(paper)
+            if pending_r2 > 0:
+                needs_with_pending_r2 += 1
+            else:
+                needs_without_pending_r2 += 1
+
+    sort_key = lambda p: int(p) if p.isdigit() else p
     print("\n" + "="*80)
-    print(f"Expertise Verification: Papers with (high expertise + outstanding R2 + pending external) < 2")
+    print("Paper Tag Classification Summary:")
     print("="*80)
-    if flagged_papers:
-        print(f"Found {len(flagged_papers)} flagged papers:")
-        for paper, high_exp, outstanding_r2, pending_ext, total in flagged_papers:
-            print(f"  Paper {paper:<4}: high expertise = {high_exp}, outstanding R2 = {outstanding_r2}, pending external = {pending_ext}, sum = {total}")
-    else:
-        print("All papers satisfy the expertise requirement (at least 2).")
+    print(f"  r2-insufficient:          {len(r2_insufficient_set):4d} papers -> {sorted(r2_insufficient_set, key=sort_key)}")
+    print(f"  reviews-sufficient:       {len(reviews_sufficient_set):4d} papers ({len(sufficient_with_pending_r2)} with pending R2: {sorted(sufficient_with_pending_r2, key=sort_key)})")
+    print(f"  needs-additional-reviews: {len(needs_additional_reviews_set):4d} papers ({needs_with_pending_r2} with pending R2, {needs_without_pending_r2} without pending R2)")
+    print(f"  Total classified:         {len(r2_insufficient_set) + len(reviews_sufficient_set) + len(needs_additional_reviews_set):4d} papers")
     print("================================================================================")
 
     # Save tags to CSV
-    flagged_ids = {p for p, _, _, _, _ in flagged_papers}
-    save_hotcrp_tags(args.output, completed_papers, completed_r1_expertise, completed_r1_confidence, completed_r1_emails,
-                     completed_r2_expertise, completed_r2_confidence, completed_r2_emails,
-                     r1_assignments, r2_assignments, zip_reviews, meta_assignments, chairs_checked_ok, flagged_ids)
+    save_hotcrp_tags(args.output, all_papers, completed_r1_expertise, completed_r1_confidence,
+                     completed_r2_expertise, completed_r2_confidence,
+                     r2_insufficient_set, reviews_sufficient_set, needs_additional_reviews_set)
 
 if __name__ == "__main__":
     main()

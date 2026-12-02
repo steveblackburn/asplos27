@@ -1,12 +1,30 @@
 import csv
 from collections import defaultdict
 import os
+import argparse
 
 def main():
-    tpms_file = "../assignments/data/from-tpms/asplos27-apr-20260417-scores.csv"
-    combined_file = "../assignments/data/paper-reviewer-combined-scores.csv"
-    reviews_file = "data/from-hotcrp/asplos27-apr-reviews.csv"
-    output_file = "data/analysis/reviewer-stats.csv"
+    parser = argparse.ArgumentParser(description="Analyze reviewer scoring calibration, bias, and completion rates.")
+    parser.add_argument("--tpms", default="../assignments/data/from-tpms/asplos27-sep-20260928.csv", help="Path to TPMS scores CSV file")
+    parser.add_argument("--combined", default="../assignments/data/paper-reviewer-combined-scores.csv", help="Path to combined scores CSV file")
+    parser.add_argument("--reviews", default="data/from-hotcrp/asplos27-sep-reviews.csv", help="Path to HotCRP reviews CSV file")
+    parser.add_argument("--pcinfo", default="../assignments/data/from-hotcrp/asplos27-sep-pcinfo.csv", help="Path to PC info CSV file")
+    parser.add_argument("--assignments", default="../assignments/data/to-hotcrp/asplos27-sep-pc-assignments.csv", help="Path to PC assignments CSV file")
+    parser.add_argument("--output", default="data/analysis/reviewer-stats.csv", help="Path to output CSV file")
+    parser.add_argument("--round", choices=['rr', 'fr', 'all'], default='rr', help="Review round to analyze: 'rr' (Rapid Round, default), 'fr' (Full Review), or 'all'")
+    args = parser.parse_args()
+
+    tpms_file = args.tpms
+    combined_file = args.combined
+    reviews_file = args.reviews
+    output_file = args.output
+    pcinfo_file = args.pcinfo
+    assignments_file = args.assignments
+
+    if args.round == 'fr' and assignments_file == "../assignments/data/to-hotcrp/asplos27-sep-pc-assignments.csv":
+        fallback_r1 = "../assignments/data/to-hotcrp/asplos27-sep-r1-pc-assignments.csv"
+        if os.path.exists(fallback_r1):
+            assignments_file = fallback_r1
 
     # Load TPMS scores
     tpms_scores = {} # (paper_id, email) -> score
@@ -35,7 +53,6 @@ def main():
     else:
         print(f"Warning: Combined scores file not found at {combined_file}")
 
-    pcinfo_file = "../assignments/data/from-hotcrp/asplos27-apr-pcinfo.csv"
     # Load PC info
     reviewer_roles = {} # email -> role ('pc-full', 'erc')
     if os.path.exists(pcinfo_file):
@@ -51,7 +68,6 @@ def main():
     else:
         print(f"Warning: PC info file not found at {pcinfo_file}")
 
-    assignments_file = "../assignments/data/to-hotcrp/asplos27-apr-pc-assignments.csv"
     assigned_emails = set()
     if os.path.exists(assignments_file):
         with open(assignments_file, 'r', encoding='utf-8') as f:
@@ -91,16 +107,39 @@ def main():
     with open(reviews_file, 'r', encoding='utf-8') as f:
         reader = csv.DictReader(f)
         for row in reader:
-            email = row['email']
-            name = row['reviewername']
-            paper = row['paper']
+            email = row['email'].strip()
+            name = row.get('reviewername', '').strip()
+            paper = row['paper'].strip()
             
+            overall_rr = (row.get('Overall strong ASPLOS paper') or row.get('Overall Strong ASPLOS paper') or '').strip()
+            overall_fr = (row.get('Overall Merit') or '').strip()
+            
+            is_rr = bool(overall_rr and overall_rr != 'None')
+            is_fr = bool(overall_fr and overall_fr != 'None')
+            
+            # Filter according to requested round
+            if args.round == 'rr' and not is_rr:
+                continue
+            elif args.round == 'fr' and not is_fr:
+                continue
+            elif args.round == 'all' and not (is_rr or is_fr):
+                continue
+                
+            if is_rr and args.round != 'fr':
+                overall_str = overall_rr
+                conf_str = (row.get('Confidence (RR)') or row.get('Confidence') or '').strip()
+            else:
+                overall_str = overall_fr
+                conf_str = (row.get('Confidence (Full review)') or row.get('Reviewer confidence') or '').strip()
+                
+            exp_str = (row.get('Reviewer expertise') or '').strip()
+
             reviews.append({
                 'email': email,
                 'paper': paper,
-                'expertise': row.get('Reviewer expertise'),
-                'confidence': row.get('Confidence'),
-                'overall': row.get('Overall Strong ASPLOS paper')
+                'expertise': exp_str,
+                'confidence': conf_str,
+                'overall': overall_str
             })
 
             stats = reviewer_stats[email]
@@ -125,10 +164,9 @@ def main():
                 global_max['combined'] = max(global_max['combined'], r_score)
             
             # Expertise
-            expertise = row.get('Reviewer expertise')
-            if expertise:
+            if exp_str and exp_str != 'None':
                 try:
-                    val = int(expertise)
+                    val = int(exp_str)
                     stats['expertise_scores'].append(val)
                     paper_scores[paper]['expertise'].append(val)
                     global_min['expertise'] = min(global_min['expertise'], val)
@@ -137,10 +175,9 @@ def main():
                     pass
                 
             # Confidence
-            confidence = row.get('Confidence')
-            if confidence:
+            if conf_str and conf_str != 'None':
                 try:
-                    val = int(confidence)
+                    val = int(conf_str)
                     stats['confidence_scores'].append(val)
                     paper_scores[paper]['confidence'].append(val)
                     global_min['confidence'] = min(global_min['confidence'], val)
@@ -149,10 +186,9 @@ def main():
                     pass
                 
             # Overall
-            overall = row.get('Overall Strong ASPLOS paper')
-            if overall:
+            if overall_str and overall_str != 'None':
                 try:
-                    val = int(overall)
+                    val = int(overall_str)
                     stats['overall_scores'].append(val)
                     paper_scores[paper]['overall'].append(val)
                     global_min['overall'] = min(global_min['overall'], val)

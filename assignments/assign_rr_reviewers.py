@@ -7,21 +7,21 @@ import yaml
 
 def main():
     parser = argparse.ArgumentParser(description="Assign reviewers to papers using OR-Tools.")
-    parser.add_argument("--prefix", default="asplos27-apr", help="Conference prefix")
+    parser.add_argument("--prefix", default="asplos27-sep", help="Conference prefix (default: asplos27-sep)")
     parser.add_argument("--scores", default="data/paper-reviewer-combined-scores.csv", help="Combined scores CSV")
     parser.add_argument("--stats-file", default="data/analysis/paper-stats-pc.csv", help="PC paper stats CSV (scores list)")
     parser.add_argument("--stats-file-vc", default="data/analysis/paper-stats-vc.csv", help="VC paper stats CSV (scores list)")
     parser.add_argument("--constraints", default="constraints.yaml", help="Constraints YAML file")
     parser.add_argument("--demographics", default="data/from-sheets/pc-demographics.csv", help="PC demographics CSV")
-    parser.add_argument("--pcinfo", default="data/from-hotcrp/asplos27-apr-pcinfo.csv", help="PC info CSV")
+    parser.add_argument("--pcinfo", default=None, help="PC info CSV")
     parser.add_argument("--output", default="data/pc-assignments.csv", help="Output CSV file")
     parser.add_argument("--tpms-scores", default="data/paper-reviewer-scaled-tpms.csv", help="TPMS scores CSV file")
     parser.add_argument("--topic-scores", default="data/paper-reviewer-scaled-topic.csv", help="Topic scores CSV file")
     parser.add_argument("--objective", default="max_relative", choices=["max_total", "max_relative"], help="Objective function: max_total (maximize total score), max_relative (maximize fraction of optimal unconstrained score)")
-    parser.add_argument("--hotcrp-output", default="data/to-hotcrp/asplos27-apr-pc-assignments.csv", help="HotCRP assignments CSV output file")
-    parser.add_argument("--hotcrp-vc-output", default="data/to-hotcrp/asplos27-apr-vc-assignments.csv", help="HotCRP VC assignments CSV output file")
-    parser.add_argument("--hotcrp-pref-output", default="data/to-hotcrp/asplos27-apr-r1-preferences.csv", help="HotCRP preferences CSV output file")
-    parser.add_argument("--hotcrp-tags-output", default="data/to-hotcrp/asplos27-apr-papertags.csv", help="HotCRP paper tags CSV output file")
+    parser.add_argument("--hotcrp-output", default=None, help="HotCRP assignments CSV output file")
+    parser.add_argument("--hotcrp-vc-output", default=None, help="HotCRP VC assignments CSV output file")
+    parser.add_argument("--hotcrp-pref-output", default=None, help="HotCRP preferences CSV output file")
+    parser.add_argument("--hotcrp-tags-output", default=None, help="HotCRP paper tags CSV output file")
     parser.add_argument("--min-relative-score", type=float, default=0.0, help="Minimum relative score fraction for each paper (e.g., 0.5)")
     args = parser.parse_args()
 
@@ -29,10 +29,19 @@ def main():
     scores_file = args.scores
     constraints_file = args.constraints
     demographics_file = args.demographics
-    pcinfo_file = args.pcinfo
+    pcinfo_file = args.pcinfo or f"data/from-hotcrp/{prefix}-pcinfo.csv"
+    args.pcinfo = pcinfo_file
     output_file = args.output
     tpms_scores_file = args.tpms_scores
     topic_scores_file = args.topic_scores
+    if args.hotcrp_output is None:
+        args.hotcrp_output = f"data/to-hotcrp/{prefix}-pc-assignments.csv"
+    if args.hotcrp_vc_output is None:
+        args.hotcrp_vc_output = f"data/to-hotcrp/{prefix}-vc-assignments.csv"
+    if args.hotcrp_pref_output is None:
+        args.hotcrp_pref_output = f"data/to-hotcrp/{prefix}-rr-preferences.csv"
+    if args.hotcrp_tags_output is None:
+        args.hotcrp_tags_output = f"data/to-hotcrp/{prefix}-papertags.csv"
 
     # 1. Read constraints
     print(f"Reading constraints from {constraints_file}")
@@ -122,11 +131,20 @@ def main():
     senior_reviewers = set()
     try:
         with open(demographics_file, 'r', newline='', encoding='utf-8') as f:
-            reader = csv.reader(f)
-            for row in reader:
-                if len(row) >= 7:
-                    email = row[2].strip()
-                    field_val = row[5].strip().lower()
+            sample = f.read(2048)
+            f.seek(0)
+            first_line = sample.splitlines()[0].lower() if sample else ""
+            has_header = "email" in first_line or "seniority" in first_line
+            if has_header:
+                reader = csv.DictReader(f)
+                for r in reader:
+                    row_map = {k.lower().strip(): v.strip() for k, v in r.items() if k}
+                    email = row_map.get("email", "")
+                    field_val = ""
+                    for k in ["academia/industry/government", "field"]:
+                        if k in row_map:
+                            field_val = row_map[k].lower()
+                            break
                     field = ''
                     if 'acad' in field_val:
                         field = 'A'
@@ -136,15 +154,38 @@ def main():
                         field = 'G'
                     elif field_val:
                         field = field_val[0].upper()
-                        
-                    seniority = row[6].strip()
-                    
+
+                    seniority = row_map.get("seniority", "")
                     if seniority == 'S':
                         senior_reviewers.add(email)
-                        
+
                     if email in email_to_info:
                         email_to_info[email]['seniority'] = seniority
                         email_to_info[email]['field'] = field
+            else:
+                reader = csv.reader(f)
+                for row in reader:
+                    if len(row) >= 7:
+                        email = row[2].strip()
+                        field_val = row[5].strip().lower()
+                        field = ''
+                        if 'acad' in field_val:
+                            field = 'A'
+                        elif 'ind' in field_val:
+                            field = 'I'
+                        elif 'gov' in field_val:
+                            field = 'G'
+                        elif field_val:
+                            field = field_val[0].upper()
+
+                        seniority = row[-1].strip()
+                        if seniority == 'S':
+                            senior_reviewers.add(email)
+
+                        if email in email_to_info:
+                            email_to_info[email]['seniority'] = seniority
+                            email_to_info[email]['field'] = field
+        print(f"Loaded {len(senior_reviewers)} senior reviewers from {demographics_file}")
     except FileNotFoundError:
         print(f"Error: Demographics file not found: {demographics_file}")
         return
@@ -586,12 +627,13 @@ def main():
         print(f"Writing VC assignments to {hotcrp_vc_output_file}")
         with open(hotcrp_vc_output_file, 'w', newline='', encoding='utf-8') as f:
             writer = csv.writer(f)
-            writer.writerow(['paper', 'action', 'email'])
+            writer.writerow(['paper', 'action', 'email', 'round'])
+            writer.writerow(['all', 'clearreview', 'all', 'M'])
             for paper in sorted(list(papers), key=int):
                 for reviewer in vc_reviewers:
                     if (paper, reviewer) in y:
                         if y[(paper, reviewer)].solution_value() > 0.5:
-                            writer.writerow([paper, 'meta', reviewer])
+                            writer.writerow([paper, 'meta', reviewer, 'M'])
                             meta_assignments.add((paper, reviewer))
     else:
         print(f"Error: VC Solver failed with status {status_vc}")

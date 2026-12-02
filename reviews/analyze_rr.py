@@ -6,13 +6,47 @@ import argparse
 import glob
 
 def main():
-    parser = argparse.ArgumentParser(description='Analyze papers and compute percentiles.')
+    parser = argparse.ArgumentParser(description='Analyze rapid round papers and compute percentiles.')
     parser.add_argument('--base-percentiles', type=str, help='Path to base percentiles CSV file.')
     parser.add_argument('--normalize-pctl', action='store_true', help='Normalize percentiles to remove drift.')
+    parser.add_argument('--threshold', type=float, default=0.3, help='Advancement threshold proportion (default: 0.3, i.e., 30%% advancement with +/- 10%% adjudication bucket).')
+    parser.add_argument('--exclude', action='append', help='Exclude/discard all reviews by the nominated user (email or username). Can be specified multiple times.')
     args = parser.parse_args()
 
+    threshold = args.threshold
+    if threshold > 1.0:
+        threshold = threshold / 100.0
+
+    lower_cutoff = max(0, min(100, int(round((1.0 - (threshold + 0.1)) * 100))))
+    upper_cutoff = max(0, min(100, int(round((1.0 - (threshold - 0.1)) * 100))))
+    print(f"Advancement threshold: {threshold:.2f} (Boundaries: reject <= {lower_cutoff}, adjudicate {lower_cutoff+1}-{upper_cutoff}, advance >= {upper_cutoff+1})")
+
+    excluded_users = set()
+    if args.exclude:
+        for item in args.exclude:
+            for u in item.split(','):
+                u_clean = u.strip().lower()
+                if u_clean:
+                    excluded_users.add(u_clean)
+        for user in sorted(excluded_users):
+            print(f"Reviewer will be ignored: {user}")
+
+    def is_reviewer_excluded(email, reviewername):
+        if not excluded_users:
+            return False
+        email_clean = (email or '').strip().lower()
+        if email_clean in excluded_users:
+            return True
+        username = email_clean.split('@')[0] if '@' in email_clean else ''
+        if username and username in excluded_users:
+            return True
+        name_clean = (reviewername or '').strip().lower()
+        if name_clean in excluded_users:
+            return True
+        return False
+
     combined_file = "../assignments/data/paper-reviewer-combined-scores.csv"
-    reviews_file = "data/from-hotcrp/asplos27-apr-reviews.csv"
+    reviews_file = "data/from-hotcrp/asplos27-sep-reviews.csv"
     output_file = "data/analysis/paper-stats.csv"
 
     # Load Combined scores
@@ -29,7 +63,7 @@ def main():
         print(f"Warning: Combined scores file not found at {combined_file}")
 
     # Load PC info to identify Vice Chairs
-    pcinfo_file = "../assignments/data/from-hotcrp/asplos27-apr-pcinfo.csv"
+    pcinfo_file = "../assignments/data/from-hotcrp/asplos27-sep-pcinfo.csv"
     vc_emails = set()
     if os.path.exists(pcinfo_file):
         with open(pcinfo_file, 'r', encoding='utf-8') as f:
@@ -44,7 +78,7 @@ def main():
 
     # Load R1 assigned papers to preserve sc_advance tag
     papers_with_r1_assignments = set()
-    r1_files_pattern = "../assignments/data/to-hotcrp/asplos27-apr-rr-to-r1-*.csv"
+    r1_files_pattern = "../assignments/data/to-hotcrp/asplos27-sep-rr-to-r1-*.csv"
     for r1_file in glob.glob(r1_files_pattern):
         print(f"Loading R1 assignments from {r1_file}")
         with open(r1_file, 'r', encoding='utf-8') as f:
@@ -58,6 +92,9 @@ def main():
     paper_stats = defaultdict(lambda: {
         'reviews_count': 0,
         'non_vc_reviews_count': 0,
+        'raw_reviews_count': 0,
+        'raw_non_vc_reviews_count': 0,
+        'discarded_reviews_count': 0,
         'combined_scores': [],
         'expertise_scores': [],
         'confidence_scores': [],
@@ -69,15 +106,28 @@ def main():
         'asplos_data': [] # Store tuples (reviewer_avg, weight)
     })
 
+    excluded_reviews_count = 0
+    affected_papers = set()
     with open(reviews_file, 'r', encoding='utf-8') as f:
         reader = csv.DictReader(f)
         for row in reader:
             paper = row['paper']
             if paper in papers_with_r1_assignments:
                 continue
-            email = row['email']
-            
+            email = row.get('email', '')
+            reviewername = row.get('reviewername') or row.get('reviewer', '')
+
             stats = paper_stats[paper]
+            stats['raw_reviews_count'] += 1
+            if email and email not in vc_emails:
+                stats['raw_non_vc_reviews_count'] += 1
+
+            if is_reviewer_excluded(email, reviewername):
+                excluded_reviews_count += 1
+                affected_papers.add(paper)
+                stats['discarded_reviews_count'] += 1
+                continue
+
             stats['reviews_count'] += 1
             if email and email not in vc_emails:
                 stats['non_vc_reviews_count'] += 1
@@ -104,7 +154,7 @@ def main():
                     pass
                 
             # Overall
-            overall = row.get('Overall Strong ASPLOS paper')
+            overall = row.get('Overall strong ASPLOS paper') or row.get('Overall Strong ASPLOS paper')
             if overall:
                 try:
                     val = int(overall)
@@ -161,6 +211,11 @@ def main():
                 reviewer_asplos = sum(best_two) / len(best_two)
                 stats['asplos_data'].append((reviewer_asplos, r_score))
 
+    if excluded_users:
+        sorted_affected = sorted(affected_papers, key=int)
+        papers_str = ", ".join(sorted_affected)
+        print(f"Discarded {excluded_reviews_count} reviews across {len(sorted_affected)} affected papers: {papers_str}")
+
     def compute_weighted_avg(data):
         # data is a list of tuples (score, weight)
         # filter out None weights
@@ -213,6 +268,9 @@ def main():
         computed_stats[paper] = {
             'reviews_count': stats['reviews_count'],
             'non_vc_reviews_count': stats['non_vc_reviews_count'],
+            'raw_reviews_count': stats['raw_reviews_count'],
+            'raw_non_vc_reviews_count': stats['raw_non_vc_reviews_count'],
+            'discarded_reviews_count': stats['discarded_reviews_count'],
             'avg_combined': avg_combined,
             'avg_expertise': avg_expertise,
             'avg_confidence': avg_confidence,
@@ -357,7 +415,7 @@ def main():
             # Report for new papers with >= 3 non-VC reviews
             new_papers = []
             for paper, stats in computed_stats.items():
-                if stats['non_vc_reviews_count'] >= 3 and paper not in base_percentiles:
+                if stats['raw_non_vc_reviews_count'] >= 3 and paper not in base_percentiles:
                     pct_val = stats['pct']
                     if pct_val is not None:
                         final_rank = interpolate(pct_val)
@@ -387,9 +445,9 @@ def main():
                             print(f"  Rank {r:2d}: {count:3d} papers {bar}")
                 
                 # Distribution among categories
-                advance_count = sum(1 for r in new_ranks if r >= 81)
-                adjudicate_count = sum(1 for r in new_ranks if 61 <= r <= 80)
-                reject_count = sum(1 for r in new_ranks if r <= 60)
+                advance_count = sum(1 for r in new_ranks if r > upper_cutoff)
+                adjudicate_count = sum(1 for r in new_ranks if lower_cutoff < r <= upper_cutoff)
+                reject_count = sum(1 for r in new_ranks if r <= lower_cutoff)
                 
                 total_new = len(new_papers)
                 print("\nDistribution among categories for new papers:")
@@ -475,7 +533,7 @@ def main():
     print(f"Successfully wrote paper stats to {output_file}")
 
     # Write HotCRP tags file
-    ranks_output_file = "data/to-hotcrp/asplos27-apr-paperranks.csv"
+    ranks_output_file = "data/to-hotcrp/asplos27-sep-paperranks.csv"
     os.makedirs(os.path.dirname(ranks_output_file), exist_ok=True)
     print(f"Writing paper ranks tags to {ranks_output_file}")
     
@@ -548,10 +606,10 @@ def main():
             bucket_tag = None
             if paper in papers_with_r1_assignments:
                 bucket_tag = 'sc_advance'
-            elif computed_stats.get(paper, {}).get('non_vc_reviews_count', 0) >= 3:
-                if final_rank >= 81:
+            elif computed_stats.get(paper, {}).get('raw_non_vc_reviews_count', 0) >= 3:
+                if final_rank > upper_cutoff:
                     bucket_tag = 'sc_advance'
-                elif final_rank >= 61:
+                elif final_rank > lower_cutoff:
                     bucket_tag = 'sc_adjudicate'
                 else:
                     bucket_tag = 'sc_reject'
@@ -604,8 +662,8 @@ def main():
             bar = '*' * count
             print(f"  Rank {r:2d} {score_str:<20}: {count:3d} papers {bar}")
 
-    print_range_histogram("Boundary 60", 55, 65, rank_distribution, rank_to_scores)
-    print_range_histogram("Boundary 80", 75, 85, rank_distribution, rank_to_scores)
+    print_range_histogram(f"Boundary {lower_cutoff}", max(1, lower_cutoff - 5), min(100, lower_cutoff + 5), rank_distribution, rank_to_scores)
+    print_range_histogram(f"Boundary {upper_cutoff}", max(1, upper_cutoff - 5), min(100, upper_cutoff + 5), rank_distribution, rank_to_scores)
 
     # Write timestamped percentiles file
     timestamp = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
@@ -617,7 +675,7 @@ def main():
         
         for paper in sorted(computed_stats.keys(), key=int):
             stats = computed_stats[paper]
-            if stats['non_vc_reviews_count'] >= 3:
+            if stats['raw_non_vc_reviews_count'] >= 3:
                 pct = stats['pct']
                 final_rank = rank_by_pct.get(pct)
                 if final_rank is not None:

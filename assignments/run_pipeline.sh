@@ -3,36 +3,47 @@
 # Exit immediately if a command exits with a non-zero status.
 set -e
 
+PREFIX="${1:-asplos27-sep}"
+
+PYTHON="${PYTHON:-python3}"
+if ! $PYTHON -c "import yaml, ortools" &>/dev/null; then
+    if /usr/bin/python3 -c "import yaml, ortools" &>/dev/null; then
+        PYTHON="/usr/bin/python3"
+    fi
+fi
+
+echo "Starting pipeline for conference prefix: ${PREFIX} using ${PYTHON}"
+
 echo
 echo "Step 1: Generating topic scores..."
-python3 generate_topic_scores.py
+"$PYTHON" generate_topic_scores.py --prefix "${PREFIX}"
 
 echo
 echo "Step 2: Rescaling scores..."
-python3 rescale_scores.py
+"$PYTHON" rescale_scores.py --prefix "${PREFIX}"
 
 echo
 echo "Step 3: Combining scores..."
-python3 combine_scores.py
+"$PYTHON" combine_scores.py --prefix "${PREFIX}"
 
 echo
 echo "Step 4: Analyzing and splitting scores..."
-python3 analyze_scores.py
+"$PYTHON" analyze_scores.py --prefix "${PREFIX}"
 
 echo
 echo "Step 5: Running reviewer assignment..."
-python3 assign_rr_reviewers.py --min-relative-score 0.75
+"$PYTHON" assign_rr_reviewers.py --prefix "${PREFIX}" --min-relative-score 0.79
 
 echo
 echo "Step 6: Analyzing assignments..."
-python3 analyze_assignments.py
+"$PYTHON" analyze_assignments.py --prefix "${PREFIX}"
 
 echo
 echo "Step 7: Checking author submission limits..."
-python3 check_authors.py
+"$PYTHON" check_authors.py --prefix "${PREFIX}"
 
 echo
 echo "Step 8: Analyzing topics..."
-python3 analyze_topics.py
+"$PYTHON" analyze_topics.py --prefix "${PREFIX}"
 
 echo "All scripts executed successfully!"

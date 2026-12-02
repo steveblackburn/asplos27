@@ -1,13 +1,10 @@
+import argparse
 import csv
 import os
 import sys
 import yaml
 
-constraints_path = "constraints.yaml"
-authors_path = "data/from-hotcrp/asplos27-apr-authors.csv"
-
-
-def load_constraints():
+def load_constraints(constraints_path="constraints.yaml"):
     if os.path.exists(constraints_path):
         with open(constraints_path, "r", encoding="utf-8") as f:
             return yaml.safe_load(f)
@@ -15,7 +12,16 @@ def load_constraints():
 
 
 def main():
-    constraints = load_constraints()
+    parser = argparse.ArgumentParser(description="Check author submission limits.")
+    parser.add_argument("--prefix", default="asplos27-sep", help="Conference prefix (default: asplos27-sep)")
+    parser.add_argument("--authors", default=None, help="Authors CSV path")
+    parser.add_argument("--constraints", default="constraints.yaml", help="Constraints YAML path")
+    args = parser.parse_args()
+
+    constraints_path = args.constraints
+    authors_path = args.authors or f"data/from-hotcrp/{args.prefix}-authors.csv"
+
+    constraints = load_constraints(constraints_path)
     max_submissions = constraints.get("max_submissions_per_author", 5)
 
     if not os.path.exists(authors_path):

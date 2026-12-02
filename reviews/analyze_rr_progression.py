@@ -199,9 +199,9 @@ def normalize_institution(aff):
     return " ".join(words)
 
 def main():
-    r1_advance_file = "../assignments/data/from-hotcrp/asplos27-apr-r1-advance.csv"
-    abstracts_file = "../assignments/data/from-hotcrp/asplos27-apr-abstracts.txt"
-    authors_file = "../assignments/data/from-hotcrp/asplos27-apr-authors.csv"
+    r1_advance_file = "../assignments/data/from-hotcrp/asplos27-sep-r1-advance.csv"
+    abstracts_file = "../assignments/data/from-hotcrp/asplos27-sep-abstracts.txt"
+    authors_file = "../assignments/data/from-hotcrp/asplos27-sep-authors.csv"
 
     print("Loading R1 advanced papers...")
     advanced_papers = load_advanced_papers(r1_advance_file)

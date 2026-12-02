@@ -4,7 +4,7 @@ import os
 
 def main():
     parser = argparse.ArgumentParser(description="Combine topic scores and TPMS scores.")
-    parser.add_argument("--prefix", default="asplos27-apr", help="Conference prefix (e.g., asplos27-apr)")
+    parser.add_argument("--prefix", default="asplos27-sep", help="Conference prefix (e.g., asplos27-sep)")
     parser.add_argument("--topic-file", default="data/paper-reviewer-scaled-topic.csv", help="Topic scores CSV file")
     parser.add_argument("--tpms-file", default="data/paper-reviewer-scaled-tpms.csv", help="TPMS scores CSV file")
     parser.add_argument("--output", default="data/paper-reviewer-combined-scores.csv", help="Output CSV file path")

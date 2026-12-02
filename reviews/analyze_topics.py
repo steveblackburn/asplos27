@@ -4,12 +4,12 @@ from collections import defaultdict
 import statistics
 
 def main():
-    topics_file = "../assignments/data/from-hotcrp/asplos27-apr-topics.csv"
-    assignments_file = "../assignments/data/to-hotcrp/asplos27-apr-pc-assignments.csv"
-    tpms_file = "../assignments/data/from-tpms/asplos27-apr-20260417-scores.csv"
-    reviews_file = "data/from-hotcrp/asplos27-apr-reviews.csv"
-    ranks_file = "data/to-hotcrp/asplos27-apr-paperranks-20260518-15.csv"
-    r1_advance_file = "../assignments/data/from-hotcrp/asplos27-apr-r1-advance.csv"
+    topics_file = "../assignments/data/from-hotcrp/asplos27-sep-topics.csv"
+    assignments_file = "../assignments/data/to-hotcrp/asplos27-sep-pc-assignments.csv"
+    tpms_file = "../assignments/data/from-tpms/asplos27-sep-20260928.csv"
+    reviews_file = "data/from-hotcrp/asplos27-sep-reviews.csv"
+    ranks_file = "data/to-hotcrp/asplos27-sep-paperranks.csv"
+    r1_advance_file = "../assignments/data/from-hotcrp/asplos27-sep-r1-advance.csv"
     output_file = "data/analysis/topic-review-stats.csv"
 
     # 1. Load Topics: paper -> list of topics
@@ -76,7 +76,7 @@ def main():
                     'pl': get_int(row.get('Advances programming languages research')),
                     'os': get_int(row.get('Advances operating systems research')),
                     'new_area': get_int(row.get('Introduces new area')),
-                    'overall': get_int(row.get('Overall Strong ASPLOS paper')),
+                    'overall': get_int(row.get('Overall strong ASPLOS paper') or row.get('Overall Strong ASPLOS paper')),
                     'ranking': get_int(row.get('Ranking'))
                 })
     else:

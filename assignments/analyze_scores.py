@@ -15,14 +15,15 @@ def calculate_percentile(scores, percentile):
 
 def main():
     parser = argparse.ArgumentParser(description="Filter review scores for PC and VC members.")
+    parser.add_argument("--prefix", default="asplos27-sep", help="Conference prefix (default: asplos27-sep)")
     parser.add_argument("--input", default="data/paper-reviewer-combined-scores.csv", help="Input CSV file")
-    parser.add_argument("--pc-info", default="data/from-hotcrp/asplos27-apr-pcinfo.csv", help="PC info CSV from HotCRP")
+    parser.add_argument("--pc-info", default=None, help="PC info CSV from HotCRP")
     parser.add_argument("--output-pc", default="data/analysis/paper-stats-pc.csv", help="Output CSV file for PC/ERC scores")
     parser.add_argument("--output-vc", default="data/analysis/paper-stats-vc.csv", help="Output CSV file for VC scores")
     args = parser.parse_args()
 
     input_file = args.input
-    pcinfo_file = args.pc_info
+    pcinfo_file = args.pc_info or f"data/from-hotcrp/{args.prefix}-pcinfo.csv"
     output_pc_file = args.output_pc
     output_vc_file = args.output_vc
 
@@ -119,9 +120,6 @@ def main():
         writer.writerows(results_vc)
 
     print("Done.")
-
-if __name__ == "__main__":
-    main()
 
 if __name__ == "__main__":
     main()

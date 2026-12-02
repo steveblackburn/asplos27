@@ -3,10 +3,10 @@ import os
 from collections import defaultdict
 
 def main():
-    discuss_file = "data/from-hotcrp/asplos27-apr-data-vc-rr-discuss.csv"
-    conflicts_file = "../assignments/data/from-hotcrp/asplos27-apr-pcconflicts.csv"
-    pcinfo_file = "../assignments/data/from-hotcrp/asplos27-apr-pcinfo.csv"
-    vc_assignments_file = "../assignments/data/to-hotcrp/asplos27-apr-vc-assignments.csv"
+    discuss_file = "data/from-hotcrp/asplos27-sep-data-vc-rr-discuss.csv"
+    conflicts_file = "../assignments/data/from-hotcrp/asplos27-sep-pcconflicts.csv"
+    pcinfo_file = "../assignments/data/from-hotcrp/asplos27-sep-pcinfo.csv"
+    vc_assignments_file = "../assignments/data/to-hotcrp/asplos27-sep-vc-assignments.csv"
 
     # 1. Load VCs: email -> Full Name
     vc_names = {}

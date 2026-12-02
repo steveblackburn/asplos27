@@ -1,5 +1,7 @@
+import argparse
 import collections
 import csv
+import glob
 import os
 
 def rescale_file(input_file, output_file, has_header):
@@ -64,10 +66,37 @@ def rescale_file(input_file, output_file, has_header):
     print(f"Successfully wrote {output_file}")
 
 def main():
+    parser = argparse.ArgumentParser(description="Rescale TPMS and topic scores to median ranks.")
+    parser.add_argument("--prefix", default="asplos27-sep", help="Conference prefix (default: asplos27-sep)")
+    parser.add_argument("--tpms-file", default=None, help="Input TPMS scores CSV file")
+    parser.add_argument("--topic-file", default="data/paper-reviewer-topic-scores.csv", help="Input topic scores CSV file")
+    parser.add_argument("--output-tpms", default="data/paper-reviewer-scaled-tpms.csv", help="Output scaled TPMS CSV file")
+    parser.add_argument("--output-topic", default="data/paper-reviewer-scaled-topic.csv", help="Output scaled topic CSV file")
+    args = parser.parse_args()
+
+    tpms_file = args.tpms_file
+    if not tpms_file:
+        # Search for matching TPMS file in data/from-tpms/
+        candidates = sorted(glob.glob(f"data/from-tpms/{args.prefix}*.csv"))
+        if candidates:
+            tpms_file = candidates[-1]
+        else:
+            tpms_file = f"data/from-tpms/{args.prefix}-scores.csv"
+
+    # Check if TPMS file has a header
+    has_header_tpms = False
+    if os.path.exists(tpms_file):
+        try:
+            with open(tpms_file, 'r', newline='', encoding='utf-8') as f:
+                first_line = f.readline().lower()
+                has_header_tpms = first_line.startswith('paper,reviewer') or 'score' in first_line
+        except Exception:
+            has_header_tpms = False
+
     # TPMS
-    rescale_file('data/from-tpms/asplos27-apr-20260522-scores.csv', 'data/paper-reviewer-scaled-tpms.csv', has_header=False)
+    rescale_file(tpms_file, args.output_tpms, has_header=has_header_tpms)
     # Topic
-    rescale_file('data/paper-reviewer-topic-scores.csv', 'data/paper-reviewer-scaled-topic.csv', has_header=True)
+    rescale_file(args.topic_file, args.output_topic, has_header=True)
     print("All done.")
 
 if __name__ == "__main__":

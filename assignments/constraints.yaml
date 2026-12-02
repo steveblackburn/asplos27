@@ -1,6 +1,6 @@
 # Reviewer Assignment Constraints
 
-# Target number of reviews per paper
+# Target number of rapid reviews per paper
 reviews_per_paper: 3
 
 # Maximum number of External Review Committee (ERC) reviewers per paper
@@ -19,9 +19,16 @@ vice_chairs_per_paper: 1
 # Format:
 #   reviewer_email: max_count
 reviewer_limits:
-  david.black-schaffer@it.uu.se: 2
-  nandita@cs.toronto.edu: 4
-  neil.zhao@utexas.edu: 3
+  david.black-schaffer@it.uu.se: 5
+  sweta.yamini@gmail.com: 0
+  huiguan@cs.umass.edu: 0
+  yinxizhe@gmail.com: 0
+
+#  Xizhe Yin — Full RR PC load in September cycle, 2 papers total across R1 and R2 in September cycle.
+# yinxizhe@gmail.com
+
+#  nandita@cs.toronto.edu: 4
+#  neil.zhao@utexas.edu: 3
 
 # Authorship limit declared in CFP
 max_submissions_per_author: 4
@@ -34,3 +41,9 @@ max_r1_erc_reviews_per_reviewer: 2
 blocked_assignments:
   - paper: 300
     email: moss@cs.umass.edu
+  - paper: 1420
+    email: ji.liu@anl.gov
+  - paper: 2629
+    email: jzuck@cs.columbia.edu
+  - paper: 402
+    email: trey.cain@gmail.com

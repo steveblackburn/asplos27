@@ -14,7 +14,7 @@ Scripts for processing reviewer data for the ASPLOS 2027 conference.
   - asplos27_scores.csv
 6. Add PC demographics (exported from PC Chair's spreadsheets) into the `from-sheets` directory as csv:
   - demographics.csv, with columns: first,last,email,gender,country,field,seniority
-7. Revise and modify `constraints.yml` to reflect the constraints you wish the solver to satisfy.
+7. Revise and modify `constraints.yaml` to reflect the constraints you wish the solver to satisfy.
 
 ## Run scripts
 
@@ -24,10 +24,10 @@ Scripts for processing reviewer data for the ASPLOS 2027 conference.
 
 ## Upload to HotCRP
 
-1. Upload pc assignments from `data/to-hotcrp/asplos27-apr-pc-assignments.csv` (Assignments/Bulk update)
-2. Upload vc assignments from `data/to-hotcrp/asplos27-apr-vc-assignments.csv` (Assignments/Bulk update)
-3. Upload reviewer scores from `data/to-hotcrp/asplos27-apr-preferences.csv`(Assignments/Bulk update)
-4. Upload paper tags from `data/to-hotcrp/asplos27-apr-papertags.csv` (Assignments/Bulk update)
+1. Upload pc assignments from `data/to-hotcrp/<prefix>-pc-assignments.csv` (Assignments/Bulk update)
+2. Upload vc assignments from `data/to-hotcrp/<prefix>-vc-assignments.csv` (Assignments/Bulk update)
+3. Upload reviewer scores from `data/to-hotcrp/<prefix>-rr-preferences.csv` (Assignments/Bulk update)
+4. Upload paper tags from `data/to-hotcrp/<prefix>-papertags.csv` (Assignments/Bulk update)
 
 
 ## Administrator Assignments

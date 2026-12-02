@@ -94,26 +94,79 @@ def parse_reviews_txt(txt_file):
 
 def main():
     parser = argparse.ArgumentParser(description="Assign R1 reviewers to papers using OR-Tools.")
-    parser.add_argument("--prefix", default="asplos27-apr", help="Conference prefix")
-    parser.add_argument("--r1-advance", default="data/from-hotcrp/asplos27-apr-r1-advance.csv", help="R1 advanced papers CSV")
-    parser.add_argument("--r1-pre-assignments", default="data/to-hotcrp/asplos27-apr-r1-*.csv", help="Existing R1 assignments glob pattern")
-    parser.add_argument("--rr-reviews", default="../reviews/data/from-hotcrp/asplos27-apr-reviews-20260518-15.csv", help="Self-scored RR reviews CSV")
-    parser.add_argument("--rr-reviews-txt", default="data/from-hotcrp/asplos27-apr-reviews-20260519.txt", help="Self-scored reviews text dump file")
+    parser.add_argument("--prefix", default="asplos27-sep", help="Conference prefix (default: asplos27-sep)")
+    parser.add_argument("--batch", default="b", help="Batch identifier (e.g. 'a', 'b', default: 'b')")
+    parser.add_argument("--r1-advance", default=None, help="R1 advanced papers CSV (default: data/from-hotcrp/<prefix>-r1-advance-<batch>.csv)")
+    parser.add_argument("--prior-assignments", default=None, help="Prior R1 assignments CSV (default: data/to-hotcrp/<prefix>-r1-pc-assignments.csv)")
+    parser.add_argument("--rejected-papers", default="84", help="Comma-separated list of papers rejected after prior batch (default: '84')")
+    parser.add_argument("--r1-pre-assignments", default=None, help="Existing R1 assignments glob pattern for current batch")
+    parser.add_argument("--rr-reviews", default=None, help="Self-scored RR reviews CSV (default: ../reviews/data/from-hotcrp/<prefix>-reviews.csv)")
+    parser.add_argument("--rr-reviews-txt", default=None, help="Self-scored reviews text dump file (default: data/from-hotcrp/<prefix>-reviews.txt)")
     parser.add_argument("--scores", default="data/paper-reviewer-combined-scores.csv", help="Combined scores CSV")
     parser.add_argument("--constraints", default="constraints.yaml", help="Constraints YAML file")
     parser.add_argument("--demographics", default="data/from-sheets/pc-demographics.csv", help="PC demographics CSV")
-    parser.add_argument("--pcinfo", default="data/from-hotcrp/asplos27-apr-pcinfo.csv", help="PC info CSV")
-    parser.add_argument("--output", default="data/to-hotcrp/asplos27-apr-r1-pc-assignments.csv", help="Output HotCRP assignments CSV")
-    parser.add_argument("--unsubmit-output", default="data/to-hotcrp/asplos27-apr-r1-unsubmit.csv", help="Output HotCRP unsubmit reviews CSV")
-    parser.add_argument("--min-relative-score", type=float, default=0.81, help="Minimum relative score fraction for each paper")
+    parser.add_argument("--pcinfo", default=None, help="PC info CSV (default: data/from-hotcrp/<prefix>-pcinfo.csv)")
+    parser.add_argument("--output", default=None, help="Output HotCRP assignments CSV (default: data/to-hotcrp/<prefix>-r1-pc-assignments-<batch>.csv)")
+    parser.add_argument("--unsubmit-output", default=None, help="Output HotCRP unsubmit reviews CSV (default: data/to-hotcrp/<prefix>-r1-unsubmit-<batch>.csv)")
+    parser.add_argument("--min-relative-score", type=float, default=0.0, help="Minimum relative score fraction for each paper (default: 0.0)")
     parser.add_argument("--tpms-scores", default="data/paper-reviewer-scaled-tpms.csv", help="TPMS scores CSV file")
     parser.add_argument("--topic-scores", default="data/paper-reviewer-scaled-topic.csv", help="Topic scores CSV file")
-    parser.add_argument("--stats-file", default="data/analysis/r1-pc-assignment-stats.csv", help="Output assignment stats CSV")
-    parser.add_argument("--context-file", default="data/analysis/r1-pc-assignment-context.csv", help="Output assignment context CSV")
-    parser.add_argument("--tags-output", default="data/to-hotcrp/asplos27-apr-r1-papertags.csv", help="Output HotCRP paper tags CSV")
+    parser.add_argument("--stats-file", default=None, help="Output assignment stats CSV (default: data/analysis/r1-pc-assignment-stats-<batch>.csv)")
+    parser.add_argument("--context-file", default=None, help="Output assignment context CSV (default: data/analysis/r1-pc-assignment-context-<batch>.csv)")
+    parser.add_argument("--tags-output", default=None, help="Output HotCRP paper tags CSV (default: data/to-hotcrp/<prefix>-r1-papertags-<batch>.csv)")
     parser.add_argument("--like-full-paper-weight", type=int, default=12, help="Weight to add if reviewer wants to review full paper")
     parser.add_argument("--max-expertise-2-per-paper", type=int, default=2, help="Maximum number of expertise-2 reviewers per paper")
+    parser.add_argument("--min-full-pc-total-load", type=int, default=None, help="Minimum total R1 reviews per Full PC reviewer across all batches")
+    parser.add_argument("--max-full-pc-total-load", type=int, default=None, help="Maximum total R1 reviews per Full PC reviewer across all batches")
+    parser.add_argument("--min-erc-total-load", type=int, default=None, help="Minimum total R1 reviews per ERC reviewer across all batches")
+    parser.add_argument("--max-erc-total-load", type=int, default=None, help="Maximum total R1 reviews per ERC reviewer across all batches")
+    parser.add_argument("--clearreview", action="store_true", default=False, help="Include 'all,clearreview,all,R1' in HotCRP output (default: False for batch safety)")
+    parser.add_argument("--cleartags", action="store_true", default=False, help="Include 'all,cleartag' in tags output (default: False for batch safety)")
+    parser.add_argument("--enforce-rr-reassignment", action="store_true", default=False, help="Enforce at least 1 RR reassignment for Full PC (default: False for partial batches)")
     args = parser.parse_args()
+
+    prefix = args.prefix
+    batch_suffix = f"-{args.batch}" if args.batch else ""
+
+    if args.r1_advance is None:
+        cand_batch = f"data/from-hotcrp/{prefix}-r1-advance{batch_suffix}.csv"
+        cand_b = f"data/from-hotcrp/{prefix}-r1-advance-b.csv"
+        cand_a = f"data/from-hotcrp/{prefix}-r1-advance-a.csv"
+        cand_default = f"data/from-hotcrp/{prefix}-r1-advance.csv"
+        if batch_suffix and os.path.exists(cand_batch):
+            args.r1_advance = cand_batch
+        elif os.path.exists(cand_b):
+            args.r1_advance = cand_b
+        elif os.path.exists(cand_a):
+            args.r1_advance = cand_a
+        else:
+            args.r1_advance = cand_default
+
+    if args.prior_assignments is None and args.batch != 'a':
+        cand_prior = f"data/to-hotcrp/{prefix}-r1-pc-assignments.csv"
+        if os.path.exists(cand_prior):
+            args.prior_assignments = cand_prior
+
+    if args.rr_reviews is None:
+        args.rr_reviews = f"../reviews/data/from-hotcrp/{prefix}-reviews.csv"
+    if args.rr_reviews_txt is None:
+        cand_txt = f"data/from-hotcrp/{prefix}-reviews.txt"
+        if os.path.exists(cand_txt):
+            args.rr_reviews_txt = cand_txt
+    if args.pcinfo is None:
+        cand_rr = f"data/from-hotcrp/{prefix}-pcinfo-rr.csv"
+        cand_default = f"data/from-hotcrp/{prefix}-pcinfo.csv"
+        args.pcinfo = cand_rr if os.path.exists(cand_rr) else cand_default
+    if args.output is None:
+        args.output = f"data/to-hotcrp/{prefix}-r1-pc-assignments{batch_suffix}.csv"
+    if args.unsubmit_output is None:
+        args.unsubmit_output = f"data/to-hotcrp/{prefix}-r1-unsubmit{batch_suffix}.csv"
+    if args.tags_output is None:
+        args.tags_output = f"data/to-hotcrp/{prefix}-r1-papertags{batch_suffix}.csv"
+    if args.stats_file is None:
+        args.stats_file = f"data/analysis/r1-pc-assignment-stats{batch_suffix}.csv"
+    if args.context_file is None:
+        args.context_file = f"data/analysis/r1-pc-assignment-context{batch_suffix}.csv"
 
     # 1. Read constraints
     print(f"Reading constraints from {args.constraints}")
@@ -131,6 +184,13 @@ def main():
     erc_load_factor = config.get('erc_load_factor', 0.333)
     max_r1_pc_reviews_per_reviewer = config.get('max_r1_pc_reviews_per_reviewer', 4)
     max_r1_erc_reviews_per_reviewer = config.get('max_r1_erc_reviews_per_reviewer', 2)
+    blocked_assignments = {
+        (str(item['paper']), item['email'].strip().lower())
+        for item in config.get('blocked_assignments', [])
+        if 'paper' in item and 'email' in item
+    }
+    if blocked_assignments:
+        print(f"Loaded {len(blocked_assignments)} blocked assignments from {args.constraints}")
 
     # 2. Read PC info for roles and names
     print(f"Reading PC info from {args.pcinfo}")
@@ -170,11 +230,20 @@ def main():
     senior_reviewers = set()
     try:
         with open(args.demographics, 'r', newline='', encoding='utf-8') as f:
-            reader = csv.reader(f)
-            for row in reader:
-                if len(row) >= 7:
-                    email = row[2].strip()
-                    field_val = row[5].strip().lower()
+            sample = f.read(2048)
+            f.seek(0)
+            first_line = sample.splitlines()[0].lower() if sample else ""
+            has_header = "email" in first_line or "seniority" in first_line
+            if has_header:
+                reader = csv.DictReader(f)
+                for r in reader:
+                    row_map = {k.lower().strip(): v.strip() for k, v in r.items() if k}
+                    email = row_map.get("email", "")
+                    field_val = ""
+                    for k in ["academia/industry/government", "field"]:
+                        if k in row_map:
+                            field_val = row_map[k].lower()
+                            break
                     field = ''
                     if 'acad' in field_val:
                         field = 'A'
@@ -184,14 +253,38 @@ def main():
                         field = 'G'
                     elif field_val:
                         field = field_val[0].upper()
-                        
-                    seniority = row[6].strip()
+
+                    seniority = row_map.get("seniority", "")
                     if seniority == 'S':
                         senior_reviewers.add(email)
-                        
+
                     if email in email_to_info:
                         email_to_info[email]['seniority'] = seniority
                         email_to_info[email]['field'] = field
+            else:
+                reader = csv.reader(f)
+                for row in reader:
+                    if len(row) >= 7:
+                        email = row[2].strip()
+                        field_val = row[5].strip().lower()
+                        field = ''
+                        if 'acad' in field_val:
+                            field = 'A'
+                        elif 'ind' in field_val:
+                            field = 'I'
+                        elif 'gov' in field_val:
+                            field = 'G'
+                        elif field_val:
+                            field = field_val[0].upper()
+
+                        seniority = row[-1].strip()
+                        if seniority == 'S':
+                            senior_reviewers.add(email)
+
+                        if email in email_to_info:
+                            email_to_info[email]['seniority'] = seniority
+                            email_to_info[email]['field'] = field
+        print(f"Loaded {len(senior_reviewers)} senior reviewers from {args.demographics}")
     except FileNotFoundError:
         print(f"Error: Demographics file not found: {args.demographics}")
         return
@@ -201,45 +294,96 @@ def main():
     r1_papers = set()
     try:
         with open(args.r1_advance, 'r', encoding='utf-8') as f:
-            reader = csv.DictReader(f)
-            for row in reader:
-                r1_papers.add(row['ID'])
+            sample = f.read(2048)
+            f.seek(0)
+            first_line = sample.splitlines()[0] if sample else ""
+            # Check if there is a recognizable header
+            possible_cols = ['id', 'paper', 'paper_id', 'submission']
+            lower_first = first_line.lower()
+            if any(col in lower_first for col in possible_cols):
+                reader = csv.DictReader(f)
+                id_col = None
+                for col in reader.fieldnames or []:
+                    if col.lower().strip() in possible_cols:
+                        id_col = col
+                        break
+                if id_col:
+                    for row in reader:
+                        p_val = row.get(id_col, '').strip()
+                        if p_val:
+                            r1_papers.add(p_val)
+                else:
+                    f.seek(0)
+                    for line in f:
+                        parts = line.strip().split(',')
+                        if parts and parts[0].strip().isdigit():
+                            r1_papers.add(parts[0].strip())
+            else:
+                for line in f:
+                    parts = line.strip().split(',')
+                    if parts and parts[0].strip().isdigit():
+                        r1_papers.add(parts[0].strip())
+        print(f"Loaded {len(r1_papers)} advanced papers from {args.r1_advance}")
     except FileNotFoundError:
         print(f"Error: R1 advance papers file not found: {args.r1_advance}")
         return
 
-    # 5. Load pre-assignments (Existing R1 Assignments)
+    # 5. Load prior batch assignments and current batch pre-assignments
+    rejected_papers = set(p.strip() for p in args.rejected_papers.split(',') if p.strip())
+    if rejected_papers:
+        print(f"Rejected papers from prior rounds to ignore: {rejected_papers}")
+
+    prior_assignments = set()
+    prior_active_papers = set()
+    reviewer_prior_assigned_count = collections.defaultdict(int)
+
+    if args.prior_assignments and os.path.exists(args.prior_assignments):
+        print(f"Loading prior R1 assignments from {args.prior_assignments}")
+        with open(args.prior_assignments, 'r', encoding='utf-8') as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                paper = row.get('paper', '').strip()
+                email = row.get('email', '').strip()
+                action = row.get('action', '').strip()
+                if action in ('primary', ''):
+                    if paper in rejected_papers:
+                        continue
+                    prior_assignments.add((paper, email))
+                    prior_active_papers.add(paper)
+                    reviewer_prior_assigned_count[email] += 1
+        print(f"Loaded {len(prior_assignments)} prior assignments across {len(prior_active_papers)} active papers.")
+
     pre_assignments = set()
     pre_assigned_papers = collections.defaultdict(list)
     reviewer_pre_assigned_count = collections.defaultdict(int)
-    
-    r1_files = [f for f in glob.glob(args.r1_pre_assignments) if os.path.abspath(f) != os.path.abspath(args.output)]
-    print(f"Found {len(r1_files)} R1 pre-assignment files matching pattern: {args.r1_pre_assignments}")
-    for r1_file in r1_files:
-        # Inspect header to verify it's an assignment file
-        with open(r1_file, 'r', encoding='utf-8') as f:
-            reader = csv.reader(f)
-            header = next(reader, [])
-            if 'email' not in header:
-                print(f"Skipping non-assignment file: {r1_file}")
-                continue
-                
-        print(f"Loading pre-assignments from {r1_file}")
-        with open(r1_file, 'r', encoding='utf-8') as f:
-            reader = csv.DictReader(f)
-            for row in reader:
-                paper = row['paper']
-                email = row['email']
-                action = row.get('action', '')
-                if action == 'primary' or action == '':
-                    pre_assignments.add((paper, email))
-                    pre_assigned_papers[paper].append(email)
-                    reviewer_pre_assigned_count[email] += 1
 
-    # Check that pre-assigned papers are in advanced list
-    for p, email in pre_assignments:
-        if p not in r1_papers:
-            print(f"Warning: Pre-assigned paper {p} is not in the R1 advanced papers list!")
+    if args.r1_pre_assignments:
+        r1_files = [
+            f for f in glob.glob(args.r1_pre_assignments) 
+            if os.path.abspath(f) != os.path.abspath(args.output) 
+            and (args.prior_assignments is None or os.path.abspath(f) != os.path.abspath(args.prior_assignments))
+            and not f.endswith('-unsubmit.csv') 
+            and not f.endswith('-unsubmit-b.csv')
+            and not f.endswith('-papertags.csv')
+            and not f.endswith('-papertags-b.csv')
+            and 'undo-unsubmit' not in f
+        ]
+        for r1_file in r1_files:
+            with open(r1_file, 'r', encoding='utf-8') as f:
+                reader = csv.DictReader(f)
+                for row in reader:
+                    paper = row.get('paper', '').strip()
+                    email = row.get('email', '').strip()
+                    action = row.get('action', '').strip()
+                    if action in ('primary', ''):
+                        if paper in r1_papers:
+                            pre_assignments.add((paper, email))
+                            pre_assigned_papers[paper].append(email)
+                            reviewer_pre_assigned_count[email] += 1
+                        elif paper not in prior_active_papers and paper not in rejected_papers:
+                            print(f"Warning: Pre-assigned paper {paper} is not in current batch or prior active papers list!")
+    if pre_assignments:
+        print(f"Loaded {len(pre_assignments)} pre-assignments for current batch ({len(pre_assigned_papers)} papers).")
 
     # 6. Read self-scored RR reviews and map expertise/preferences
     print(f"Reading self-scored expertise and preferences from {args.rr_reviews}")
@@ -324,6 +468,10 @@ def main():
                     else:
                         final_score = score
                         
+                    # Apply ad hoc blocked assignments
+                    if (str(paper), reviewer.strip().lower()) in blocked_assignments:
+                        final_score = 0.0
+
                     if final_score > 0:
                         scores[(paper, reviewer)] = final_score
                         valid_pairs.add((paper, reviewer))
@@ -454,13 +602,16 @@ def main():
                     constraint.SetCoefficient(x[(paper, r)], scores[(paper, r)])
 
     # f. Reviewer load bounds
-    num_papers = len(r1_papers)
+    num_prior_papers = len(prior_active_papers)
+    num_curr_papers = len(r1_papers)
+    total_papers = num_prior_papers + num_curr_papers
+    total_reviews = total_papers * reviews_per_paper
+    max_erc_possible = total_papers * max_erc_reviews_per_paper
+
     num_full = len(full_reviewers)
     num_erc = len(erc_reviewers)
-    total_reviews = num_papers * reviews_per_paper
-    max_erc_possible = num_papers * max_erc_reviews_per_paper
 
-    # Target loads calculation
+    # Target total loads across all R1 papers (prior active + current batch)
     target_full_load = total_reviews / (num_full + erc_load_factor * num_erc) if (num_full + erc_load_factor * num_erc) > 0 else 0
     target_erc_load = erc_load_factor * target_full_load
 
@@ -470,24 +621,35 @@ def main():
         target_full_load = (total_reviews - num_erc * target_erc_load) / num_full if num_full > 0 else 0
 
     full_min_l = int(target_full_load)
-    full_max_l = min(full_min_l + 1, max_r1_pc_reviews_per_reviewer)
-    full_min_l = min(full_min_l, full_max_l)
+    if num_prior_papers > 0:
+        # Multi-batch assignment mode
+        full_max_l = args.max_full_pc_total_load if args.max_full_pc_total_load is not None else full_min_l + 1
+        if args.min_full_pc_total_load is not None:
+            full_min_l = args.min_full_pc_total_load
+            
+        erc_min_l = int(target_erc_load)
+        erc_max_l = args.max_erc_total_load if args.max_erc_total_load is not None else erc_min_l + 1
+        if args.min_erc_total_load is not None:
+            erc_min_l = args.min_erc_total_load
+    else:
+        # Single batch from scratch
+        full_max_l = min(full_min_l + 1, max_r1_pc_reviews_per_reviewer)
+        full_min_l = min(full_min_l, full_max_l)
+        erc_min_l = int(target_erc_load)
+        erc_max_l = min(erc_min_l + 1, max_r1_erc_reviews_per_reviewer)
+        erc_min_l = min(erc_min_l, erc_max_l)
 
-    erc_min_l = int(target_erc_load)
-    erc_max_l = min(erc_min_l + 1, max_r1_erc_reviews_per_reviewer)
-    erc_min_l = min(erc_min_l, erc_max_l)
-
-    print(f"Calculated load limits:")
-    print(f"  Full PC: {full_min_l} to {full_max_l}")
-    print(f"  ERC: {erc_min_l} to {erc_max_l}")
+    print(f"Calculated total load limits across all R1 papers ({total_papers} papers: {num_prior_papers} prior active + {num_curr_papers} current):")
+    print(f"  Full PC total load: {full_min_l} to {full_max_l}")
+    print(f"  ERC total load:     {erc_min_l} to {erc_max_l}")
 
     for reviewer in reviewers_in_scores:
         if reviewer in full_reviewers:
-            min_l = full_min_l
-            max_l = full_max_l
+            min_tot = full_min_l
+            max_tot = full_max_l
         elif reviewer in erc_reviewers:
-            min_l = erc_min_l
-            max_l = erc_max_l
+            min_tot = erc_min_l
+            max_tot = erc_max_l
         else:
             continue
 
@@ -495,34 +657,43 @@ def main():
         if reviewer in reviewer_limits:
             limit = reviewer_limits[reviewer]
             limit = limit // 2
-            max_l = min(max_l, limit)
-            min_l = min(min_l, max_l)
+            max_tot = min(max_tot, limit)
+            min_tot = min(min_tot, max_tot)
 
-        # Expand bounds to fit pre-assignments
+        prior = reviewer_prior_assigned_count[reviewer]
+
+        # Convert total load limits to limits for new assignments in this batch:
+        min_new = max(0, min_tot - prior)
+        max_new = max(0, max_tot - prior)
+
+        # Ensure pre-assignments in current batch fit
         pre_count = reviewer_pre_assigned_count[reviewer]
-        max_l = max(max_l, pre_count)
-        min_l = min(min_l, max_l)
+        max_new = max(max_new, pre_count)
+        min_new = min(min_new, max_new)
 
-        constraint = solver.Constraint(min_l, max_l)
+        constraint = solver.Constraint(min_new, max_new)
         for paper in r1_papers:
             if (paper, reviewer) in x:
                 constraint.SetCoefficient(x[(paper, reviewer)], 1)
 
-    # g. Enforce at least 1 RR reassignment for all Full PC members (who have valid RR reviews in R1 papers)
-    print("Adding 'At least 1 RR reassignment' constraint for Full PC reviewers...")
-    for reviewer in reviewers_in_scores:
-        if reviewer in full_reviewers:
-            rr_vars = []
-            for paper in r1_papers:
-                if (paper, reviewer) in x:
-                    if (paper, reviewer) in self_scored_expertise:
-                        rr_vars.append(x[(paper, reviewer)])
-            if rr_vars:
-                constraint = solver.Constraint(1, solver.infinity())
-                for var in rr_vars:
-                    constraint.SetCoefficient(var, 1)
-            else:
-                print(f"  Warning: Full PC reviewer {reviewer} has no valid RR reviews in R1 papers. Skipping match >= 1 constraint.")
+    # g. Enforce at least 1 RR reassignment for Full PC members if requested
+    if args.enforce_rr_reassignment:
+        print("Adding 'At least 1 RR reassignment' constraint for Full PC reviewers...")
+        for reviewer in reviewers_in_scores:
+            if reviewer in full_reviewers:
+                rr_vars = []
+                for paper in r1_papers:
+                    if (paper, reviewer) in x:
+                        if (paper, reviewer) in self_scored_expertise:
+                            rr_vars.append(x[(paper, reviewer)])
+                if rr_vars:
+                    constraint = solver.Constraint(1, solver.infinity())
+                    for var in rr_vars:
+                        constraint.SetCoefficient(var, 1)
+                else:
+                    print(f"  Warning: Full PC reviewer {reviewer} has no valid RR reviews in R1 papers. Skipping match >= 1 constraint.")
+    else:
+        print("RR continuity prioritized via self-scored expertise boost and preference weights in objective.")
 
     # 11. Define Objective Function (Maximize relative score)
     objective = solver.Objective()
@@ -565,7 +736,8 @@ def main():
         with open(hotcrp_output_file, 'w', newline='', encoding='utf-8') as f:
             writer = csv.writer(f)
             writer.writerow(['paper', 'action', 'email', 'round'])
-            writer.writerow(['all', 'clearreview', 'all', 'R1'])
+            if args.clearreview:
+                writer.writerow(['all', 'clearreview', 'all', 'R1'])
             
             sorted_papers = sorted(list(r1_papers), key=int)
             for paper in sorted_papers:
@@ -713,10 +885,11 @@ def main():
         print(f"Writing HotCRP tags to {tags_output_file}")
         tag_rows = []
         
-        # Clear all new tags at the top of the file
-        for tag in ['~~r1_asgn', '~~r1_asgn_ra_0', '~~r1_asgn_ra_1', '~~r1_asgn_ra_2', '~~r1_asgn_ra_3',
-                    '~~r1_asgn_ra_A', '~~r1_asgn_ra_B', '~~r1_asgn_ra_C', '~~r1_asgn_ra_D', '~~r1_asgn_ra_E']:
-            tag_rows.append(['all', 'cleartag', tag, ''])
+        # Clear tags only if requested (avoid clearing previous batches in multi-batch workflows)
+        if args.cleartags:
+            for tag in ['~~r1_asgn', '~~r1_asgn_ra_0', '~~r1_asgn_ra_1', '~~r1_asgn_ra_2', '~~r1_asgn_ra_3',
+                        '~~r1_asgn_ra_A', '~~r1_asgn_ra_B', '~~r1_asgn_ra_C', '~~r1_asgn_ra_D', '~~r1_asgn_ra_E']:
+                tag_rows.append(['all', 'cleartag', tag, ''])
             
         for i, row in enumerate(stats_rows):
             paper = row[0]
@@ -907,39 +1080,64 @@ def main():
             print(f"{i:<10} {count:<8} {pct:<10.1f}% {stats_str}")
 
         # 18. Compute and Print PC and ERC Reviewer Load Distributions
-        print("\n--- PC and ERC Reviewer Load Distributions ---")
+        print(f"\n--- PC and ERC Reviewer Load Distributions (Batch '{args.batch}') ---")
         full_pc_loads = collections.defaultdict(int)
         erc_loads = collections.defaultdict(int)
         exception_loads = {}
         
+        full_pc_total_loads = collections.defaultdict(int)
+        erc_total_loads = collections.defaultdict(int)
+        exception_total_loads = {}
+        
         for reviewer in sorted(list(reviewers_in_scores)):
             assigned_papers = reviewer_to_papers[reviewer]
             count = len(assigned_papers)
-            if not assigned_papers:
-                continue
-                
+            prior = reviewer_prior_assigned_count[reviewer]
+            tot = count + prior
+            
             if reviewer in reviewer_limits:
                 exception_loads[reviewer] = count
+                exception_total_loads[reviewer] = tot
             elif reviewer in full_reviewers:
                 full_pc_loads[count] += 1
+                full_pc_total_loads[tot] += 1
             elif reviewer in erc_reviewers:
                 erc_loads[count] += 1
+                erc_total_loads[tot] += 1
                 
-        print("Full PC assignments (excluding exceptions):")
+        print(f"Full PC assignments in Batch '{args.batch}' (excluding exceptions):")
         for count in sorted(full_pc_loads.keys()):
             bar = '*' * full_pc_loads[count]
             print(f"  {count} assignments: {full_pc_loads[count]} reviewers {bar}")
             
-        print("\nERC assignments (excluding exceptions):")
+        print(f"\nERC assignments in Batch '{args.batch}' (excluding exceptions):")
         for count in sorted(erc_loads.keys()):
             bar = '*' * erc_loads[count]
             print(f"  {count} assignments: {erc_loads[count]} reviewers {bar}")
             
         if exception_loads:
-            print("\nExceptions:")
+            print(f"\nExceptions in Batch '{args.batch}':")
             for email in sorted(exception_loads.keys()):
                 name = email_to_info.get(email, {'name': email})['name']
                 print(f"  {name} ({email}): {exception_loads[email]} assignments")
+
+        if args.prior_assignments:
+            print("\n--- Combined Total Reviewer Load Distributions (Prior + Current Batch) ---")
+            print("Full PC total assignments across all active R1 papers (excluding exceptions):")
+            for count in sorted(full_pc_total_loads.keys()):
+                bar = '*' * full_pc_total_loads[count]
+                print(f"  {count} total assignments: {full_pc_total_loads[count]} reviewers {bar}")
+                
+            print("\nERC total assignments across all active R1 papers (excluding exceptions):")
+            for count in sorted(erc_total_loads.keys()):
+                bar = '*' * erc_total_loads[count]
+                print(f"  {count} total assignments: {erc_total_loads[count]} reviewers {bar}")
+                
+            if exception_total_loads:
+                print("\nExceptions total assignments:")
+                for email in sorted(exception_total_loads.keys()):
+                    name = email_to_info.get(email, {'name': email})['name']
+                    print(f"  {name} ({email}): {exception_total_loads[email]} total assignments (limit {reviewer_limits[email]})")
 
         # 19. Compute and Print Reviewer-Perspective RR to R1 Reassignments (Continuity Histograms)
         print("\n--- Reviewer-Perspective RR to R1 Reassignments ---")

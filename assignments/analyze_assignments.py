@@ -1,3 +1,4 @@
+import argparse
 import csv
 import os
 import sys
@@ -5,13 +6,13 @@ import yaml
 
 # Paths
 constraints_path = "constraints.yaml"
-pcinfo_path = "data/from-hotcrp/asplos27-apr-pcinfo.csv"
+pcinfo_path = "data/from-hotcrp/asplos27-sep-pcinfo.csv"
 demographics_path = "data/from-sheets/pc-demographics.csv"
 scores_path = "data/paper-reviewer-combined-scores.csv"
 stats_pc_path = "data/analysis/paper-stats-pc.csv"
 stats_vc_path = "data/analysis/paper-stats-vc.csv"
-pc_assignments_path = "data/to-hotcrp/asplos27-apr-pc-assignments.csv"
-vc_assignments_path = "data/to-hotcrp/asplos27-apr-vc-assignments.csv"
+pc_assignments_path = "data/to-hotcrp/asplos27-sep-pc-assignments.csv"
+vc_assignments_path = "data/to-hotcrp/asplos27-sep-vc-assignments.csv"
 
 
 def load_constraints():
@@ -50,14 +51,29 @@ def load_pcinfo():
 
 def load_demographics():
     senior_reviewers = set()
+    if not os.path.exists(demographics_path):
+        return senior_reviewers
     with open(demographics_path, "r", encoding="utf-8") as f:
-        reader = csv.reader(f)
-        for row in reader:
-            if len(row) >= 7:
-                email = row[2]
-                seniority = row[-1]
+        sample = f.read(2048)
+        f.seek(0)
+        first_line = sample.splitlines()[0].lower() if sample else ""
+        has_header = "email" in first_line or "seniority" in first_line
+        if has_header:
+            reader = csv.DictReader(f)
+            for r in reader:
+                row_map = {k.lower().strip(): v.strip() for k, v in r.items() if k}
+                email = row_map.get("email", "")
+                seniority = row_map.get("seniority", "")
                 if seniority == "S":
                     senior_reviewers.add(email)
+        else:
+            reader = csv.reader(f)
+            for row in reader:
+                if len(row) >= 7:
+                    email = row[2].strip()
+                    seniority = row[-1].strip()
+                    if seniority == "S":
+                        senior_reviewers.add(email)
     return senior_reviewers
 
 
@@ -97,6 +113,31 @@ def get_deciles(values):
 
 
 def main():
+    global constraints_path, pcinfo_path, demographics_path, scores_path
+    global stats_pc_path, stats_vc_path, pc_assignments_path, vc_assignments_path
+
+    parser = argparse.ArgumentParser(description="Analyze and verify assignments.")
+    parser.add_argument("--prefix", default="asplos27-sep", help="Conference prefix (default: asplos27-sep)")
+    parser.add_argument("--constraints", default="constraints.yaml", help="Constraints YAML path")
+    parser.add_argument("--pcinfo", default=None, help="PC info CSV path")
+    parser.add_argument("--demographics", default="data/from-sheets/pc-demographics.csv", help="Demographics CSV path")
+    parser.add_argument("--scores", default="data/paper-reviewer-combined-scores.csv", help="Combined scores CSV path")
+    parser.add_argument("--stats-pc", default="data/analysis/paper-stats-pc.csv", help="Stats PC CSV path")
+    parser.add_argument("--stats-vc", default="data/analysis/paper-stats-vc.csv", help="Stats VC CSV path")
+    parser.add_argument("--pc-assignments", default=None, help="PC assignments CSV path")
+    parser.add_argument("--vc-assignments", default=None, help="VC assignments CSV path")
+    args = parser.parse_args()
+
+    prefix = args.prefix
+    constraints_path = args.constraints
+    pcinfo_path = args.pcinfo or f"data/from-hotcrp/{prefix}-pcinfo.csv"
+    demographics_path = args.demographics
+    scores_path = args.scores
+    stats_pc_path = args.stats_pc
+    stats_vc_path = args.stats_vc
+    pc_assignments_path = args.pc_assignments or f"data/to-hotcrp/{prefix}-pc-assignments.csv"
+    vc_assignments_path = args.vc_assignments or f"data/to-hotcrp/{prefix}-vc-assignments.csv"
+
     constraints = load_constraints()
     reviews_per_paper = constraints.get("reviews_per_paper", 8)
     max_erc = constraints.get("max_erc_reviews_per_paper", 2)

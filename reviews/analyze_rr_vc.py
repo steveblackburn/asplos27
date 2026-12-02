@@ -4,17 +4,17 @@ from collections import defaultdict
 import statistics
 
 def main():
-    pcinfo_file = "../assignments/data/from-hotcrp/asplos27-apr-pcinfo.csv"
-    vc_assignments_file = "../assignments/data/to-hotcrp/asplos27-apr-vc-assignments.csv"
+    pcinfo_file = "../assignments/data/from-hotcrp/asplos27-sep-pcinfo.csv"
+    vc_assignments_file = "../assignments/data/to-hotcrp/asplos27-sep-vc-assignments.csv"
     paper_stats_file = "data/analysis/paper-stats.csv"
-    pc_assignments_file = "../assignments/data/to-hotcrp/asplos27-apr-pc-assignments.csv"
-    tpms_file = "../assignments/data/from-tpms/asplos27-apr-20260417-scores.csv"
-    reviews_file = "data/from-hotcrp/asplos27-apr-reviews.csv"
+    pc_assignments_file = "../assignments/data/to-hotcrp/asplos27-sep-pc-assignments.csv"
+    tpms_file = "../assignments/data/from-tpms/asplos27-sep-20260928.csv"
+    reviews_file = "data/from-hotcrp/asplos27-sep-reviews.csv"
     output_file = "data/analysis/vc-stats.csv"
     
-    vc_rr_advance_file = "data/from-hotcrp/asplos27-apr-data-vc-rr-advance.csv"
-    vc_rr_discuss_file = "data/from-hotcrp/asplos27-apr-data-vc-rr-discuss.csv"
-    vc_rr_reject_file = "data/from-hotcrp/asplos27-apr-data-vc-rr-reject.csv"
+    vc_rr_advance_file = "data/from-hotcrp/asplos27-sep-data-vc-rr-advance.csv"
+    vc_rr_discuss_file = "data/from-hotcrp/asplos27-sep-data-vc-rr-discuss.csv"
+    vc_rr_reject_file = "data/from-hotcrp/asplos27-sep-data-vc-rr-reject.csv"
 
     # 1. Load VCs: email -> True, and store names
     vc_emails = set()
@@ -52,9 +52,10 @@ def main():
         with open(vc_assignments_file, 'r', encoding='utf-8') as f:
             reader = csv.DictReader(f)
             for row in reader:
-                paper = row['paper']
-                email = row['email']
-                paper_to_vc[paper] = email
+                paper = row['paper'].strip()
+                email = row['email'].strip()
+                if paper != 'all' and email != 'all':
+                    paper_to_vc[paper] = email
     else:
         print(f"Error: VC assignments file not found at {vc_assignments_file}")
         return
@@ -219,8 +220,22 @@ def main():
         adjudicate_advance_pct = (num_adjudicate_num / num_adjudicate_denom * 100) if num_adjudicate_denom > 0 else None
         reject_agree_pct = (num_reject_num / num_reject_denom * 100) if num_reject_denom > 0 else None
 
+        # VC recommendation counts
+        num_vc_advance = sum(1 for p in papers_assigned if p in vc_rr_advance_papers)
+        num_vc_reject = sum(1 for p in papers_assigned if p in vc_rr_reject_papers)
+        num_vc_discuss = sum(1 for p in papers_assigned if p in vc_rr_discuss_papers)
+        num_finalized = num_vc_advance + num_vc_reject + num_vc_discuss
+        num_undetermined = num_papers - num_finalized
+        pct_undetermined = (num_undetermined / num_papers * 100) if num_papers > 0 else 0.0
+
         vc_stats[vc] = {
             'num_papers': num_papers,
+            'num_finalized': num_finalized,
+            'num_vc_advance': num_vc_advance,
+            'num_vc_reject': num_vc_reject,
+            'num_vc_discuss': num_vc_discuss,
+            'num_undetermined': num_undetermined,
+            'pct_undetermined': pct_undetermined,
             'num_papers_ready': num_papers_ready,
             'progress_pct': progress_pct,
             'num_advance': num_advance,
@@ -237,11 +252,38 @@ def main():
         }
 
     # 8. Output Results
+    sorted_vcs = sorted(
+        vc_emails,
+        key=lambda vc: (-vc_stats[vc]['pct_undetermined'], -vc_stats[vc]['num_undetermined'], vc_names[vc][1])
+    )
+
+    print("\nVC Recommendation Progress (sorted by % undetermined descending):")
+    print(f"{'VC Name':<28} {'Assigned':>8} {'Finalized':>10} {'Advance':>8} {'Reject':>8} {'Discuss':>8} {'Undetermined':>13} {'% Undet':>10}")
+    print("-" * 100)
+    for vc in sorted_vcs:
+        stats = vc_stats[vc]
+        name = f"{vc_names[vc][0]} {vc_names[vc][1]}"
+        print(f"{name:<28} {stats['num_papers']:>8} {stats['num_finalized']:>10} {stats['num_vc_advance']:>8} {stats['num_vc_reject']:>8} {stats['num_vc_discuss']:>8} {stats['num_undetermined']:>13} {stats['pct_undetermined']:>9.1f}%")
+
+    total_assigned = sum(vc_stats[vc]['num_papers'] for vc in sorted_vcs)
+    total_finalized = sum(vc_stats[vc]['num_finalized'] for vc in sorted_vcs)
+    total_advance = sum(vc_stats[vc]['num_vc_advance'] for vc in sorted_vcs)
+    total_reject = sum(vc_stats[vc]['num_vc_reject'] for vc in sorted_vcs)
+    total_discuss = sum(vc_stats[vc]['num_vc_discuss'] for vc in sorted_vcs)
+    total_undetermined = sum(vc_stats[vc]['num_undetermined'] for vc in sorted_vcs)
+    total_pct_undet = (total_undetermined / total_assigned * 100) if total_assigned > 0 else 0.0
+
+    print("-" * 100)
+    print(f"{'TOTAL':<28} {total_assigned:>8} {total_finalized:>10} {total_advance:>8} {total_reject:>8} {total_discuss:>8} {total_undetermined:>13} {total_pct_undet:>9.1f}%\n")
+
     os.makedirs(os.path.dirname(output_file), exist_ok=True)
     with open(output_file, 'w', newline='', encoding='utf-8') as f:
         writer = csv.writer(f)
         writer.writerow([
-            'vc_name', 'num_assigned_papers', 'num_papers_ready', 'progress_pct',
+            'vc_name', 'num_assigned_papers', 'num_finalized',
+            'num_vc_advance', 'num_vc_reject', 'num_vc_discuss',
+            'num_undetermined', 'pct_undetermined',
+            'num_papers_ready', 'progress_pct',
             'num_sc_advance', 'advance_agree_pct',
             'num_sc_adjudicate', 'adjudicate_advance_pct',
             'num_sc_reject', 'reject_agree_pct',
@@ -249,7 +291,7 @@ def main():
             'mean_reviewer_tpms', 'mean_reviewer_experience', 'mean_reviewer_confidence'
         ])
         
-        for vc in sorted(vc_emails, key=lambda e: vc_names[e][1]):
+        for vc in sorted_vcs:
             stats = vc_stats[vc]
             
             def fmt(val):
@@ -258,6 +300,12 @@ def main():
             writer.writerow([
                 f"{vc_names[vc][0]} {vc_names[vc][1]}",
                 stats['num_papers'],
+                stats['num_finalized'],
+                stats['num_vc_advance'],
+                stats['num_vc_reject'],
+                stats['num_vc_discuss'],
+                stats['num_undetermined'],
+                fmt(stats['pct_undetermined']),
                 stats['num_papers_ready'],
                 fmt(stats['progress_pct']),
                 stats['num_advance'],
@@ -282,12 +330,12 @@ def main():
         pct_tagged = (count / total_tagged_papers * 100) if total_tagged_papers > 0 else 0
         print(f"  {name:<15}: {count:3d} papers ({pct_all:.1f}% of all, {pct_tagged:.1f}% of tagged)")
         
-    print("\nVC Recommendation Summary:")
+    print("VC Recommendation Summary:")
     print_tag_summary("#vc_rr_advance", vc_rr_advance_papers)
     print_tag_summary("#vc_rr_discuss", vc_rr_discuss_papers)
     print_tag_summary("#vc_rr_reject", vc_rr_reject_papers)
 
-    print(f"Successfully wrote VC stats to {output_file}")
+    print(f"\nSuccessfully wrote VC stats to {output_file}")
 
 if __name__ == '__main__':
     main()

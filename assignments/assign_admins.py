@@ -1,25 +1,48 @@
 import csv
 import os
+import argparse
+import sys
 from collections import defaultdict
-from ortools.linear_solver import pywraplp
+
+try:
+    from ortools.linear_solver import pywraplp
+except ImportError:
+    print("Error: 'ortools' is required. Please run with a Python environment that has ortools (e.g., /usr/bin/python3).", file=sys.stderr)
+    sys.exit(1)
 
 def main():
-    scores_file = "data/paper-reviewer-combined-scores.csv"
-    output_file = "data/to-hotcrp/asplos27-apr-administrator-assignments.csv"
+    parser = argparse.ArgumentParser(description="Assign administrators to papers using OR-Tools.")
+    parser.add_argument("--prefix", default="asplos27-sep", help="Conference prefix (default: asplos27-sep)")
+    parser.add_argument("--scores", default="data/paper-reviewer-combined-scores.csv", help="Combined scores CSV (default: data/paper-reviewer-combined-scores.csv)")
+    parser.add_argument("--conflicts", default=None, help="Path to PC conflicts CSV file (default: data/from-hotcrp/<prefix>-pcconflicts.csv)")
+    parser.add_argument("--output", default=None, help="Output administrator tag assignments CSV file (default: data/to-hotcrp/<prefix>-administrator-tags.csv)")
+    args = parser.parse_args()
 
-    admins = [
-        'steveblackburn@google.com',
-        'ada@cc.gatech.edu',
-        'abhishek.bhattacharjee@yale.edu',
-        'sylee0506@gatech.edu',
-        'michael.wu.mw976@yale.edu'
-    ]
+    prefix = args.prefix
+    scores_file = args.scores
+    conflicts_file = args.conflicts or f"data/from-hotcrp/{prefix}-pcconflicts.csv"
+    output_file = args.output or f"data/to-hotcrp/{prefix}-administrator-tags.csv"
 
-    # Mapping for students to advisors
-    advisor_mapping = {
-        'sylee0506@gatech.edu': 'ada@cc.gatech.edu',
-        'michael.wu.mw976@yale.edu': 'abhishek.bhattacharjee@yale.edu'
+    admin_tags = {
+        'steveblackburn@google.com': '~~admin_steve',
+        'ada@cc.gatech.edu': '~~admin_ada',
+        'abhishek.b@princeton.edu': '~~admin_abhishek'
     }
+    admins = list(admin_tags.keys())
+
+    # Load conflicts from pcconflicts.csv
+    chair_conflicts = set() # (paper, email)
+    if os.path.exists(conflicts_file):
+        print(f"Reading conflicts from {conflicts_file}")
+        with open(conflicts_file, 'r', newline='', encoding='utf-8') as f:
+            reader = csv.DictReader(f)
+            for row in reader:
+                paper = row['paper'].strip()
+                email = row['email'].strip().lower()
+                chair_conflicts.add((paper, email))
+        print(f"Loaded {len(chair_conflicts)} conflicts from {conflicts_file}.")
+    else:
+        print(f"Warning: Conflicts file not found: {conflicts_file}")
 
     # Read scores
     scores = {}
@@ -29,8 +52,8 @@ def main():
         with open(scores_file, 'r', newline='', encoding='utf-8') as f:
             reader = csv.DictReader(f)
             for row in reader:
-                paper = row['paper']
-                reviewer = row['reviewer']
+                paper = row['paper'].strip()
+                reviewer = row['reviewer'].strip()
                 score = float(row['score'])
                 papers.add(paper)
                 scores[(paper, reviewer)] = score
@@ -46,50 +69,52 @@ def main():
         print("Solver failed to initialize")
         return
 
-    gatech_chairs = ['ada@cc.gatech.edu', 'sylee0506@gatech.edu']
-    yale_chairs = ['abhishek.bhattacharjee@yale.edu', 'michael.wu.mw976@yale.edu']
-
     x = {}
-    for p in papers:
+    unassignable_papers = []
+
+    for p in sorted(papers, key=int):
+        has_admin = False
         for a in admins:
-            # Ad hoc constraints
-            if p in ['519', '941', '140', '1147'] and a in gatech_chairs:
+            if (p, a.lower()) in chair_conflicts:
                 continue
-            if p in ['2104', '469'] and a in yale_chairs:
-                continue
-                
-            score_key = advisor_mapping.get(a, a)
-            # Only create variable if score > 0 (assuming 0 means conflict)
-            if scores.get((p, score_key), 0.0) > 0:
+            # Only create variable if score > 0 (0 means conflict)
+            if scores.get((p, a), 0.0) > 0:
                 x[(p, a)] = solver.BoolVar(f'x_{p}_{a}')
+                has_admin = True
+        if not has_admin:
+            unassignable_papers.append(p)
+            print(f"Warning: Paper {p} has no non-conflicted administrators!")
 
     print(f"Created {len(x)} variables.")
+    # Fallback admin for papers where all admins are conflicted
+    fallback_admin = 'steveblackburn@google.com'
+    if unassignable_papers:
+        print(f"Assigning {len(unassignable_papers)} fully-conflicted paper(s) to fallback admin {fallback_admin}: {', '.join(unassignable_papers)}")
+
+    assignable_papers = [p for p in papers if p not in unassignable_papers]
 
     # Constraints
-    # 1. Each paper gets exactly 1 administrator
-    for p in papers:
+    # 1. Each assignable paper gets exactly 1 administrator
+    for p in assignable_papers:
         vars_for_paper = [x[(p, a)] for a in admins if (p, a) in x]
-        if not vars_for_paper:
-            print(f"Warning: Paper {p} has no non-conflicted administrators!")
         solver.Add(sum(vars_for_paper) == 1)
 
-    # 2. Load balance: Equal (+/- 1)
-    total_papers = len(papers)
-    min_load = total_papers // len(admins)
-    max_load = min_load + (1 if total_papers % len(admins) != 0 else 0)
+    # 2. Load balance: Equal (+/- 1) across administrators for assignable papers
+    total_assignable = len(assignable_papers)
+    min_load = total_assignable // len(admins)
+    max_load = min_load + (1 if total_assignable % len(admins) != 0 else 0)
 
-    print(f"Target load per admin: {min_load} to {max_load}")
+    print(f"Target load per admin (assignable papers): {min_load} to {max_load}")
 
     for a in admins:
-        vars_for_admin = [x[(p, a)] for p in papers if (p, a) in x]
+        vars_for_admin = [x[(p, a)] for p in assignable_papers if (p, a) in x]
         solver.Add(sum(vars_for_admin) >= min_load)
         solver.Add(sum(vars_for_admin) <= max_load)
 
     # Objective: Maximize total score
     objective = solver.Objective()
     for (p, a), var in x.items():
-        score_key = advisor_mapping.get(a, a)
-        score = scores.get((p, score_key), 0.0)
+        score = scores.get((p, a), 0.0)
         objective.SetCoefficient(var, score)
     objective.SetMaximization()
 
@@ -98,27 +123,33 @@ def main():
 
     if status == pywraplp.Solver.OPTIMAL:
         print("Solution found!")
-        print(f"Total objective score: {objective.Value()}")
+        print(f"Total objective score: {objective.Value():.2f}")
         
         # Write output
         os.makedirs(os.path.dirname(output_file), exist_ok=True)
-        print(f"Writing administrator assignments to {output_file}")
+        print(f"Writing administrator tag assignments to {output_file}")
+        admin_counts = defaultdict(int)
         with open(output_file, 'w', newline='', encoding='utf-8') as f:
             writer = csv.writer(f)
-            writer.writerow(['paper', 'action', 'email'])
-            for (p, a), var in x.items():
-                if var.solution_value() > 0.5:
-                    writer.writerow([p, 'administrator', a])
-                    
+            writer.writerow(['paper', 'action', 'tag', 'tag_value'])
+            # Clear existing admin tags first
+            for tag in admin_tags.values():
+                writer.writerow(['all', 'cleartag', tag, ''])
+
+            for p in sorted(papers, key=int):
+                if p in unassignable_papers:
+                    writer.writerow([p, 'tag', admin_tags[fallback_admin], ''])
+                    admin_counts[fallback_admin] += 1
+                else:
+                    for a in admins:
+                        if (p, a) in x and x[(p, a)].solution_value() > 0.5:
+                            writer.writerow([p, 'tag', admin_tags[a], ''])
+                            admin_counts[a] += 1
+                        
         # Print stats
-        admin_counts = defaultdict(int)
-        for (p, a), var in x.items():
-            if var.solution_value() > 0.5:
-                admin_counts[a] += 1
-        
         print("\nAssignment Stats:")
         for a in admins:
-            print(f"  {a}: {admin_counts[a]} papers")
+            print(f"  {a} ({admin_tags[a]}): {admin_counts[a]} papers")
     else:
         print("No optimal solution found. Problem may be infeasible due to conflicts or load constraints.")
 

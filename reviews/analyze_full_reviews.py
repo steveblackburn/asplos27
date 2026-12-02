@@ -68,15 +68,20 @@ def compute_percentiles(paper_scores):
 
 def main():
     parser = argparse.ArgumentParser(description="Analyze full reviews and produce paper percentiles for HotCRP.")
-    parser.add_argument("--reviews", default="data/from-hotcrp/asplos27-apr-reviews.csv", help="Path to reviews CSV file")
-    parser.add_argument("--pcassignments", default="data/from-hotcrp/asplos27-apr-pcassignments.csv", help="Path to pcassignments CSV file")
-    parser.add_argument("--reviews-zip", default="data/from-hotcrp/asplos27-apr-reviews.zip", help="Path to reviews ZIP file")
-    parser.add_argument("--output", default="data/to-hotcrp/asplos-27-apr-fullreview-paperranks.csv", help="Path to output CSV file")
+    parser.add_argument("--reviews", default="data/from-hotcrp/asplos27-sep-reviews.csv", help="Path to reviews CSV file")
+    parser.add_argument("--pcassignments", default="data/from-hotcrp/asplos27-sep-pcassignments.csv", help="Path to pcassignments CSV file")
+    parser.add_argument("--reviews-zip", default="data/from-hotcrp/asplos27-sep-reviews.zip", help="Path to reviews ZIP file")
+    parser.add_argument("--output", default="data/to-hotcrp/asplos-27-sep-fullreview-paperranks.csv", help="Path to output CSV file")
     args = parser.parse_args()
 
     # Load cross-checking sources
     review_to_round_zip = parse_zip_rounds(args.reviews_zip)
-    pc_assignments = parse_pc_assignments(args.pcassignments)
+    pcassignments_file = args.pcassignments
+    if not os.path.exists(pcassignments_file):
+        fallback = "../assignments/data/to-hotcrp/asplos27-sep-r1-pc-assignments.csv"
+        if os.path.exists(fallback):
+            pcassignments_file = fallback
+    pc_assignments = parse_pc_assignments(pcassignments_file)
 
     # Read reviews and filter for full reviews
     paper_reviews = {} # paper -> list of (merit, expertise, confidence)
@@ -94,7 +99,7 @@ def main():
             
             merit_str = row.get('Overall Merit', '').strip()
             exp_str = row.get('Reviewer expertise', '').strip()
-            conf_str = row.get('Reviewer confidence', '').strip()
+            conf_str = (row.get('Confidence (Full review)') or row.get('Reviewer confidence') or '').strip()
             
             # Determine if this is a full review using cross-checking
             zip_round = review_to_round_zip.get(review_id)
@@ -106,7 +111,7 @@ def main():
             if zip_round in ['R1', 'R2', 'MF']:
                 is_full_review = True
             # Condition B: PC assignments round is R1 or R2, and action is review
-            elif assignment_round in ['R1', 'R2'] and assignment_action in ['primaryreview', 'secondaryreview', 'pcreview']:
+            elif assignment_round in ['R1', 'R2'] and assignment_action in ['primaryreview', 'secondaryreview', 'pcreview', 'primary', 'secondary']:
                 is_full_review = True
             # Condition C: Overall Merit is filled out and not 'None' or empty
             elif merit_str and merit_str != 'None':
@@ -154,18 +159,32 @@ def main():
         os.makedirs(output_dir, exist_ok=True)
         
     tag_name = 'pctl-fr'
+    thinking_papers = []
+    spread_counts = {}
     with open(args.output, 'w', encoding='utf-8', newline='') as f:
         writer = csv.writer(f)
         writer.writerow(['paper', 'action', 'tag', 'tag_value'])
-        # Clear tag for all papers first
+        # Clear tags for all papers first (removing any prior :thinking: tags from RR)
         writer.writerow(['all', 'cleartag', tag_name, ''])
+        writer.writerow(['all', 'cleartag', ':thinking:', ''])
         
         # Sort papers by ID or by rank? Writing in sorted order of paper ID is standard
         for paper in sorted(paper_percentiles.keys(), key=int):
             pct_val = paper_percentiles[paper]
             writer.writerow([paper, 'tag', tag_name, str(pct_val)])
 
+            merits = [merit for merit, _, _ in paper_reviews[paper]]
+            if len(merits) >= 2:
+                spread = max(merits) - min(merits)
+                spread_counts[spread] = spread_counts.get(spread, 0) + 1
+                if spread >= 2:
+                    writer.writerow([paper, 'tag', ':thinking:', ''])
+                    thinking_papers.append(paper)
+
     print(f"Successfully analyzed {len(paper_scores)} papers.")
+    print(f"Tagged {len(thinking_papers)} papers with :thinking: (Overall Merit spread >= 2).")
+    for spread in sorted(spread_counts.keys()):
+        print(f"  spread {spread}: {spread_counts[spread]} papers")
     print(f"Output saved to {args.output}")
 
 if __name__ == '__main__':
